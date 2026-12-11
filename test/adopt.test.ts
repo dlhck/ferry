@@ -31,7 +31,7 @@ function fixture(source = "same\n", stored = "same\n") {
   const seed: Seed = {
     ok: true,
     skills: [{ name: "example", files: [{ path: "SKILL.md", bytes: Buffer.from(source), executable: false }] }],
-    instructions: null,
+    instructions: [],
     roots: [],
     settings: [],
     mcp: [],
@@ -150,5 +150,30 @@ describe("local root adoption", () => {
 
     expect(lstatSync(path).isSymbolicLink()).toBe(true);
     expect(resolve(join(path, ".."), readlinkSync(path))).toBe(join(store, "roots", ".claude", "agents"));
+  });
+});
+
+describe("instruction links of an earlier Ferry", () => {
+  test("a link of another instruction file to the store copy of AGENTS.md goes away, and other links stay", () => {
+    const { home, store, seed } = fixture();
+    writeFileSync(join(store, "AGENTS.md"), "shared\n");
+    symlinkSync(join(store, "AGENTS.md"), join(home, "AGENTS.md"));
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    symlinkSync(join(store, "AGENTS.md"), join(home, ".claude", "CLAUDE.md"));
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    symlinkSync("../AGENTS.md", join(home, ".codex", "AGENTS.md"));
+    const harnesses = [
+      { id: "agents", name: "Agents", instructionFile: "AGENTS.md" },
+      { id: "claude", name: "Claude", instructionFile: ".claude/CLAUDE.md" },
+      { id: "codex", name: "Codex", instructionFile: ".codex/AGENTS.md" },
+    ];
+
+    adoptPublishedSkills(home, store, harnesses, seed);
+
+    expect(() => lstatSync(join(home, ".claude", "CLAUDE.md"))).toThrow();
+    expect(readlinkSync(join(home, "AGENTS.md"))).toBe(join(store, "AGENTS.md"));
+    // A link that the user made to ~/AGENTS.md is not Ferry's.
+    expect(readlinkSync(join(home, ".codex", "AGENTS.md"))).toBe("../AGENTS.md");
+    expect(readFileSync(join(store, "AGENTS.md"), "utf8")).toBe("shared\n");
   });
 });

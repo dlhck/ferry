@@ -62,11 +62,13 @@ const customHarness = {
 /** The box steps of a sync: write the box files, apply the checkout, and record the managed paths. Pi is off for this box. */
 async function syncBox(home: string, harnesses = BUILTIN_HARNESSES): Promise<void> {
   const checkout = join(home, ".ferry", "store");
+  // The operator machine has ~/AGENTS.md and ~/.claude/CLAUDE.md, and no other instruction file.
   write(join(checkout, "AGENTS.md"), "shared\n");
+  write(join(checkout, "instructions", ".claude", "CLAUDE.md"), "claude\n");
   write(join(checkout, "skills", "unslop", "SKILL.md"), "unslop");
   write(join(checkout, "roots", ".claude", "agents", "reviewer.md"), "review agent");
   write(join(checkout, "roots", ".config", "opencode", "commands", "ship.md"), "ship");
-  await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1"));
+  await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", harnesses.flatMap((harness) => harness.instructionFile ?? [])));
   const plan = await apply({
     checkout,
     targetHome: home,
@@ -76,6 +78,9 @@ async function syncBox(home: string, harnesses = BUILTIN_HARNESSES): Promise<voi
   });
   await runOnBox(recordManagedPathsCommand(home, "fsn1", false, plan.managed));
 }
+
+/** The instruction files of the box commands in these tests. */
+const FILES = ["AGENTS.md"];
 
 function identityOf(home: string): unknown {
   return JSON.parse(readFileSync(join(home, ".ferry", "box", "identity.json"), "utf8"));
@@ -88,7 +93,7 @@ describe("the generated box instructions", () => {
     const shared = new Uint8Array([...new TextEncoder().encode("# Rules\n\n`$HOME` 'quoted' \\n"), 0xff, 0x00, 0x0a]);
     write(join(checkout, "AGENTS.md"), shared);
 
-    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1"));
+    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", FILES));
 
     const header = new TextEncoder().encode(`${boxInstructionsHeader("fsn1")}\n\n`);
     const generated = new Uint8Array(readFileSync(join(home, ".ferry", "box", "AGENTS.md")));
@@ -105,7 +110,7 @@ describe("the generated box instructions", () => {
     // The blank lines at the start and the end of the per-box file do not add blank lines.
     const perBox = "\n\nUse the GPU here.\n\n`$HOME` 'quoted' \\n\n\n\n";
 
-    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", true), boxInstructionsInput(new TextEncoder().encode(perBox)));
+    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", FILES, true), boxInstructionsInput(new TextEncoder().encode(perBox)));
 
     const start = new TextEncoder().encode(`${boxInstructionsHeader("fsn1")}\n\nUse the GPU here.\n\n\`$HOME\` 'quoted' \\n\n\n`);
     const generated = new Uint8Array(readFileSync(join(home, ".ferry", "box", "AGENTS.md")));
@@ -118,25 +123,25 @@ describe("the generated box instructions", () => {
     const home = makeHome();
     const checkout = join(home, ".ferry", "store");
     write(join(checkout, "AGENTS.md"), "shared\n");
-    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", true), boxInstructionsInput(new TextEncoder().encode("box\n")));
-    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1"));
+    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", FILES, true), boxInstructionsInput(new TextEncoder().encode("box\n")));
+    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", FILES));
 
     expect(readFileSync(join(home, ".ferry", "box", "AGENTS.md"), "utf8")).toBe(`${boxInstructionsHeader("fsn1")}\n\nshared\n`);
     expect(JSON.parse(readFileSync(join(home, ".ferry", "box", "identity.json"), "utf8"))).toEqual({ name: "fsn1", boxInstructions: false });
   });
 
   test("keep the per-box text out of the box command", () => {
-    expect(writeBoxFilesCommand("/home/user", "/home/user/.ferry/store", "fsn1", true)).not.toContain("GPU");
-    expect(writeBoxFilesCommand("/home/user", "/home/user/.ferry/store", "fsn1", true)).toContain(" cat; cat '/home/user/.ferry/store/AGENTS.md'; }");
+    expect(writeBoxFilesCommand("/home/user", "/home/user/.ferry/store", "fsn1", FILES, true)).not.toContain("GPU");
+    expect(writeBoxFilesCommand("/home/user", "/home/user/.ferry/store", "fsn1", FILES, true)).toContain(` cat "$ferry_dir/box-part.tmp"; cat '/home/user/.ferry/store/AGENTS.md'; }`);
   });
 
   test("follow a change of the shared instructions and of the box name", async () => {
     const home = makeHome();
     const checkout = join(home, ".ferry", "store");
     write(join(checkout, "AGENTS.md"), "old\n");
-    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1"));
+    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", FILES));
     write(join(checkout, "AGENTS.md"), "new\n");
-    await runOnBox(writeBoxFilesCommand(home, checkout, "lab"));
+    await runOnBox(writeBoxFilesCommand(home, checkout, "lab", FILES));
 
     expect(readFileSync(join(home, ".ferry", "box", "AGENTS.md"), "utf8")).toBe(`${boxInstructionsHeader("lab")}\n\nnew\n`);
     expect(JSON.parse(readFileSync(join(home, ".ferry", "box", "identity.json"), "utf8"))).toEqual({ name: "lab", boxInstructions: false });
@@ -146,13 +151,38 @@ describe("the generated box instructions", () => {
     const home = makeHome();
     const checkout = join(home, ".ferry", "store");
     write(join(checkout, "AGENTS.md"), "shared\n");
-    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1"));
+    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", FILES));
     rmSync(join(checkout, "AGENTS.md"));
-    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", true), boxInstructionsInput(new TextEncoder().encode("box\n")));
+    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", FILES, true), boxInstructionsInput(new TextEncoder().encode("box\n")));
 
     expect(existsSync(join(home, ".ferry", "box", "AGENTS.md"))).toBe(false);
     // Without the shared instructions, the box has no instruction file, so the per-box part is not applied.
     expect(JSON.parse(readFileSync(join(home, ".ferry", "box", "identity.json"), "utf8"))).toEqual({ name: "fsn1", boxInstructions: false });
+  });
+
+  test("are one file for each instruction file of the snapshot, each with the header and the per-box part", async () => {
+    const home = makeHome();
+    const checkout = join(home, ".ferry", "store");
+    write(join(checkout, "AGENTS.md"), "shared\n");
+    write(join(checkout, "instructions", ".claude", "CLAUDE.md"), "claude\n");
+    const files = ["AGENTS.md", ".claude/CLAUDE.md", ".codex/AGENTS.md"];
+
+    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", files, true), boxInstructionsInput(new TextEncoder().encode("box\n")));
+
+    const start = `${boxInstructionsHeader("fsn1")}\n\nbox\n\n`;
+    expect(readFileSync(join(home, ".ferry", "box", "AGENTS.md"), "utf8")).toBe(`${start}shared\n`);
+    expect(readFileSync(join(home, ".ferry", "box", "instructions", ".claude", "CLAUDE.md"), "utf8")).toBe(`${start}claude\n`);
+    // The snapshot has no Codex file, so the box gets none.
+    expect(existsSync(join(home, ".ferry", "box", "instructions", ".codex"))).toBe(false);
+    expect(existsSync(join(home, ".ferry", "box", "box-part.tmp"))).toBe(false);
+    expect(identityOf(home)).toEqual({ name: "fsn1", boxInstructions: true });
+
+    // A later snapshot without AGENTS.md removes its generated file and keeps the other one.
+    rmSync(join(checkout, "AGENTS.md"));
+    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", files, true), boxInstructionsInput(new TextEncoder().encode("box\n")));
+    expect(existsSync(join(home, ".ferry", "box", "AGENTS.md"))).toBe(false);
+    expect(readFileSync(join(home, ".ferry", "box", "instructions", ".claude", "CLAUDE.md"), "utf8")).toBe(`${start}claude\n`);
+    expect(identityOf(home)).toEqual({ name: "fsn1", boxInstructions: true });
   });
 
   test("the header is short", () => {
@@ -172,7 +202,7 @@ describe("the managed paths in the identity file", () => {
     const home = makeHome();
     const checkout = join(home, ".ferry", "store");
     write(join(checkout, "AGENTS.md"), "shared\n");
-    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", true), boxInstructionsInput(new TextEncoder().encode("box\n")));
+    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", FILES, true), boxInstructionsInput(new TextEncoder().encode("box\n")));
 
     await runOnBox(recordManagedPathsCommand(home, "fsn1", true, managed));
 
@@ -185,7 +215,7 @@ describe("the managed paths in the identity file", () => {
     const home = makeHome();
     const checkout = join(home, ".ferry", "store");
     mkdirSync(checkout, { recursive: true });
-    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", true), boxInstructionsInput(new TextEncoder().encode("box\n")));
+    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", FILES, true), boxInstructionsInput(new TextEncoder().encode("box\n")));
 
     await runOnBox(recordManagedPathsCommand(home, "fsn1", true, { ...managed, instructionFiles: [] }));
 
@@ -196,11 +226,11 @@ describe("the managed paths in the identity file", () => {
     const home = makeHome();
     const checkout = join(home, ".ferry", "store");
     write(join(checkout, "AGENTS.md"), "shared\n");
-    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1"));
+    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", FILES));
     await runOnBox(recordManagedPathsCommand(home, "fsn1", false, managed));
 
     // A sync whose Apply fails must not keep the list of the sync before it.
-    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1"));
+    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", FILES));
 
     expect(identityOf(home)).toEqual({ name: "fsn1", boxInstructions: false });
   });
@@ -214,7 +244,7 @@ describe("the managed paths in the identity file", () => {
       name: "fsn1",
       boxInstructions: false,
       managedPaths: {
-        instructionFiles: ["AGENTS.md", ".claude/CLAUDE.md", ".codex/AGENTS.md"],
+        instructionFiles: ["AGENTS.md", ".claude/CLAUDE.md"],
         skillRoots: [".agents/skills", ".claude/skills"],
         roots: [".claude/agents"],
       },
@@ -262,7 +292,7 @@ describe("ferry whoami", () => {
     const home = makeHome();
     const out = await whoami(home, false, ["--json"]);
     const envelope = JSON.parse(out[0] ?? "");
-    expect(envelope).toMatchObject({ command: "whoami", ok: true, result: { role: "operator", box: null, instructions: null } });
+    expect(envelope).toMatchObject({ command: "whoami", ok: true, result: { role: "operator", box: null, instructions: [] } });
     expect(envelope.result.managedPaths.instructionFiles).toEqual(["~/AGENTS.md", "~/.claude/CLAUDE.md", "~/.codex/AGENTS.md", "~/.pi/agent/AGENTS.md"]);
     expect(envelope.result.managedPaths.skillRoots).toContain("~/.agents/skills");
     expect(envelope.result.managedPaths.roots).toContain("~/.claude/agents");
@@ -281,7 +311,7 @@ describe("ferry whoami", () => {
     expect(JSON.parse((await whoami(home, true, ["--json"]))[0] ?? "").result).toEqual({
       role: "box",
       box: null,
-      instructions: null,
+      instructions: [],
       managedPaths: { instructionFiles: [], skillRoots: [], roots: [] },
     });
     expect((await whoami(home, true)).at(-1)).toBe("Managed paths: none");
@@ -297,16 +327,19 @@ describe("ferry whoami", () => {
       "Managed paths:",
       "  ~/AGENTS.md",
       "  ~/.claude/CLAUDE.md",
-      "  ~/.codex/AGENTS.md",
       "  ~/.agents/skills/<skill>",
       "  ~/.claude/skills/<skill>",
       "  ~/.claude/agents",
     ]);
     expect(out.join("\n")).not.toContain(".pi/");
     // Each listed path is there on the box.
-    for (const path of ["AGENTS.md", ".claude/CLAUDE.md", ".codex/AGENTS.md", ".agents/skills/unslop", ".claude/skills/unslop", ".claude/agents"]) {
+    for (const path of ["AGENTS.md", ".claude/CLAUDE.md", ".agents/skills/unslop", ".claude/skills/unslop", ".claude/agents"]) {
       expect(existsSync(join(home, path))).toBe(true);
     }
+    // Each instruction file has its own text. The operator machine has no Codex file, so the box has none.
+    expect(readFileSync(join(home, ".claude", "CLAUDE.md"), "utf8")).toBe(`${boxInstructionsHeader("fsn1")}\n\nclaude\n`);
+    expect(readFileSync(join(home, "AGENTS.md"), "utf8")).toBe(`${boxInstructionsHeader("fsn1")}\n\nshared\n`);
+    expect(existsSync(join(home, ".codex", "AGENTS.md"))).toBe(false);
   });
 
   test("a box lists the paths of a custom harness of the operator config", async () => {
@@ -320,8 +353,6 @@ describe("ferry whoami", () => {
       "Managed paths:",
       "  ~/AGENTS.md",
       "  ~/.claude/CLAUDE.md",
-      "  ~/.codex/AGENTS.md",
-      "  ~/.config/opencode/AGENTS.md",
       "  ~/.agents/skills/<skill>",
       "  ~/.claude/skills/<skill>",
       "  ~/.config/opencode/skills/<skill>",
@@ -341,12 +372,18 @@ describe("ferry whoami", () => {
       result: {
         role: "box",
         box: "fsn1",
-        instructions: {
-          file: "~/.ferry/box/AGENTS.md",
-          sources: [{ part: "header", path: null }, { part: "shared", path: "~/AGENTS.md" }],
-        },
+        instructions: [
+          {
+            file: "~/.ferry/box/AGENTS.md",
+            sources: [{ part: "header", path: null }, { part: "shared", path: "~/AGENTS.md" }],
+          },
+          {
+            file: "~/.ferry/box/instructions/.claude/CLAUDE.md",
+            sources: [{ part: "header", path: null }, { part: "shared", path: "~/.claude/CLAUDE.md" }],
+          },
+        ],
         managedPaths: {
-          instructionFiles: ["~/AGENTS.md", "~/.claude/CLAUDE.md", "~/.codex/AGENTS.md", "~/.config/opencode/AGENTS.md"],
+          instructionFiles: ["~/AGENTS.md", "~/.claude/CLAUDE.md"],
           skillRoots: ["~/.agents/skills", "~/.claude/skills", "~/.config/opencode/skills"],
           roots: ["~/.claude/agents", "~/.config/opencode/commands"],
         },
@@ -400,7 +437,7 @@ describe("ferry whoami", () => {
     const home = makeHome();
     const checkout = join(home, ".ferry", "store");
     write(join(checkout, "AGENTS.md"), "shared\n");
-    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", true), boxInstructionsInput(new TextEncoder().encode("box\n")));
+    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", FILES, true), boxInstructionsInput(new TextEncoder().encode("box\n")));
 
     const out = await whoami(home, true);
     const at = out.indexOf("Ferry writes ~/.ferry/box/AGENTS.md on each sync. Do not edit it. It has these parts, in this order:");
@@ -409,24 +446,24 @@ describe("ferry whoami", () => {
       "  ~/.ferry/boxes/fsn1/AGENTS.md on the operator machine",
       "  ~/AGENTS.md on the operator machine",
     ]);
-    expect(JSON.parse((await whoami(home, true, ["--json"]))[0] ?? "").result.instructions).toEqual({
+    expect(JSON.parse((await whoami(home, true, ["--json"]))[0] ?? "").result.instructions).toEqual([{
       file: "~/.ferry/box/AGENTS.md",
       sources: [
         { part: "header", path: null },
         { part: "box", path: "~/.ferry/boxes/fsn1/AGENTS.md" },
         { part: "shared", path: "~/AGENTS.md" },
       ],
-    });
+    }]);
   });
 
   test("lists only the header and the shared instructions on a box without per-box instructions", async () => {
     const home = makeHome();
     const checkout = join(home, ".ferry", "store");
     write(join(checkout, "AGENTS.md"), "shared\n");
-    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1"));
+    await runOnBox(writeBoxFilesCommand(home, checkout, "fsn1", FILES));
 
     const result = JSON.parse((await whoami(home, true, ["--json"]))[0] ?? "").result;
-    expect(result.instructions.sources.map((source: { part: string }) => source.part)).toEqual(["header", "shared"]);
+    expect(result.instructions[0].sources.map((source: { part: string }) => source.part)).toEqual(["header", "shared"]);
     expect((await whoami(home, true)).join("\n")).not.toContain(".ferry/boxes/");
   });
 });

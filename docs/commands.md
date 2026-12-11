@@ -208,19 +208,20 @@ Commands:
                                        operator machine or a Ferry box.
 
                                        On a box, Ferry also prints the box name
-                                       from the last ferry sync, and the
-                                       parts of the generated instruction file
-                                       ~/.ferry/box/AGENTS.md in their
+                                       from the last ferry sync, and for
+                                       each generated instruction file below
+                                       ~/.ferry/box, its parts in their
                                        order: the Ferry header, the per-box
                                        instructions from
                                        ~/.ferry/boxes/<name>/AGENTS.md on the
                                        operator machine when the box has
-                                       them, and the shared ~/AGENTS.md. The
-                                       operator machine is the source of
-                                       truth. On a box, change a Ferry-managed
-                                       file on the operator machine, not
-                                       on the box. This command runs on the
-                                       operator machine and on a box install.
+                                       them, and the instruction file of the
+                                       operator machine. The operator
+                                       machine is the source of truth. On a box,
+                                       change a Ferry-managed file on
+                                       the operator machine, not on the box.
+                                       This command runs on the operator
+                                       machine and on a box install.
 
                                        The managed paths of a box are the paths
                                        that the last ferry sync linked
@@ -443,10 +444,16 @@ values.
 Ferry syncs up to 4 boxes at the same time. A failed box does not stop the
 other boxes. Sync also writes the ferry PATH block in ~/.profile on the box.
 
-Sync writes ~/.ferry/box/AGENTS.md on each box from three parts: the Ferry
-header, then ~/.ferry/boxes/<name>/AGENTS.md of this machine for that box
-only, then your ~/AGENTS.md. One blank line separates the parts. A per-box
-file that looks like a secret stops the sync of that box only.
+Ferry carries each instruction file that this machine has, such as
+~/AGENTS.md or ~/.claude/CLAUDE.md, as a file of its own. A box gets only the
+instruction files that this machine has. An instruction file that is a link
+to ~/AGENTS.md is not a file of its own, so Ferry does not carry it.
+
+For each instruction file, sync writes a file below ~/.ferry/box on each box
+from three parts: the Ferry header, then ~/.ferry/boxes/<name>/AGENTS.md of
+this machine for that box only, then the instruction file. One blank line
+separates the parts. A per-box file that looks like a secret stops the sync
+of that box only.
 
 If a plugin in enabledPlugins comes from a marketplace that
 extraKnownMarketplaces does not list, run claude plugin marketplace add for it
@@ -486,9 +493,10 @@ Usage: ferry revert [options] <commit>
 Undo one snapshot commit on this machine and on all boxes.
 
 Ferry undoes the commit as git revert does, and later commits stay. The
-skills, AGENTS.md, and extra roots on this machine link into the snapshot, so
-they change with it. Ferry writes the reverted settings keys back into the
-local settings files and keeps all other keys. Then Ferry syncs all boxes.
+skills, instruction files, and extra roots on this machine link into the
+snapshot, so they change with it. Ferry writes the reverted settings keys
+back into the local settings files and keeps all other keys. Then Ferry
+syncs all boxes.
 
 Ferry stops and changes nothing when a later commit changes the same lines,
 or when this machine has changes that are not in the snapshot. Run ferry sync
@@ -1462,13 +1470,14 @@ Usage: ferry whoami [options]
 
 Print the role of this machine: the operator machine or a Ferry box.
 
-On a box, Ferry also prints the box name from the last ferry sync, and the
-parts of the generated instruction file ~/.ferry/box/AGENTS.md in their
+On a box, Ferry also prints the box name from the last ferry sync, and for
+each generated instruction file below ~/.ferry/box, its parts in their
 order: the Ferry header, the per-box instructions from
 ~/.ferry/boxes/<name>/AGENTS.md on the operator machine when the box has
-them, and the shared ~/AGENTS.md. The operator machine is the source of
-truth. On a box, change a Ferry-managed file on the operator machine, not
-on the box. This command runs on the operator machine and on a box install.
+them, and the instruction file of the operator machine. The operator
+machine is the source of truth. On a box, change a Ferry-managed file on
+the operator machine, not on the box. This command runs on the operator
+machine and on a box install.
 
 The managed paths of a box are the paths that the last ferry sync linked
 there: the instruction files, the skill roots, and the other roots of the
@@ -1480,7 +1489,7 @@ of Ferry on the box.
 Options:
   -h, --help  display help for command
 
-With --json: { role: "operator" or "box", box, instructions: { file, sources: [{ part: "header", "box", or "shared", path }] }, managedPaths: { instructionFiles, skillRoots, roots } }. box is null on the operator machine and before the first sync of a box. instructions is null on the operator machine and on a box without the generated file. sources has the merged parts in order, and path is the file on the operator machine. On a box, managedPaths has the paths that the last sync linked there.
+With --json: { role: "operator" or "box", box, instructions: [{ file, sources: [{ part: "header", "box", or "shared", path }] }], managedPaths: { instructionFiles, skillRoots, roots } }. box is null on the operator machine and before the first sync of a box. instructions has one entry for each generated instruction file on a box, and is empty on the operator machine. sources has the merged parts in order, and path is the file on the operator machine. On a box, managedPaths has the paths that the last sync linked there.
 ```
 
 ## ferry relay
@@ -2024,8 +2033,9 @@ default_box = "default". Ferry asks before it writes.
 
 Ferry also creates the empty file ~/.ferry/boxes/<name>/AGENTS.md on this
 machine and prints its path. Write instructions for this box only there.
-ferry sync puts them into the instruction file of the box, after the Ferry
-header and before your ~/AGENTS.md. The file never goes into the snapshot.
+ferry sync puts them into each instruction file of the box, after the Ferry
+header and before your instruction file. The file never goes into the
+snapshot.
 
 With --git-auth box, Ferry never forwards your SSH agent to the box. Ferry
 creates ~/.ssh/ferry_snapshot on the box and tests read access to the
@@ -2078,9 +2088,9 @@ the box name. Then it does these steps on the box, in this order:
   2. It stops and removes each ferry-*.service user service, such as
      ferry-paseo.service. A stopped service stops its agents.
   3. It removes each skill link, instruction file link, and root link that
-     points into ~/.ferry/store or to ~/.ferry/box/AGENTS.md. When ferry sync
-     --force moved a file of yours to ~/.ferry/backups, Ferry moves the
-     newest backup of that path back. Else the path stays absent.
+     points into ~/.ferry/store or ~/.ferry/box. When ferry sync --force
+     moved a file of yours to ~/.ferry/backups, Ferry moves the newest
+     backup of that path back. Else the path stays absent.
   4. It removes the ferry PATH block of ~/.profile.
   5. It removes ~/.ferry/box, ~/.ferry/exposed, the agent events
      ~/.ferry/events, ~/.ferry/store, the Ferry binary ~/.local/bin/ferry,

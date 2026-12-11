@@ -623,7 +623,7 @@ describe("ferry box remove --uninstall", () => {
   const seed: Seed = {
     ok: true,
     skills: [],
-    instructions: null,
+    instructions: [],
     roots: [],
     settings: [],
     mcp: [],

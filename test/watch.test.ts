@@ -584,7 +584,7 @@ describe("multi-box watch", () => {
       const seed: Seed = {
         ok: true,
         skills: [],
-        instructions: null,
+        instructions: [],
         roots: [],
         settings: [],
         mcp: [],

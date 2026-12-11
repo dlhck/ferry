@@ -262,22 +262,51 @@ describe("union of the managed harnesses", () => {
   });
 });
 
-describe("the instruction file", () => {
-  test("the home AGENTS.md is the one instruction file", () => {
+describe("the instruction files", () => {
+  const text = (seed: Seed) => seed.instructions.map((file) => [file.path, Buffer.from(file.bytes).toString()]);
+
+  test("each instruction file of a harness that the home has goes into the seed with its own text", () => {
     const home = makeHome();
     write(home, "AGENTS.md", "house rules");
     write(home, ".claude/CLAUDE.md", "claude only");
 
-    const seed = seedOf(home);
-
-    expect(Buffer.from(seed.instructions?.bytes ?? []).toString()).toBe("house rules");
+    expect(text(seedOf(home))).toEqual([
+      [".claude/CLAUDE.md", "claude only"],
+      ["AGENTS.md", "house rules"],
+    ]);
   });
 
-  test("a home without AGENTS.md yields a seed with no instruction file", () => {
+  test("a home with only CLAUDE.md yields only CLAUDE.md", () => {
+    const home = makeHome();
+    write(home, ".claude/CLAUDE.md", "claude only");
+
+    expect(text(seedOf(home))).toEqual([[".claude/CLAUDE.md", "claude only"]]);
+  });
+
+  test("a home without instruction files yields a seed with none", () => {
     const home = makeHome();
     writeSkill(home, ".claude/skills", "unslop", { "SKILL.md": "body" });
 
-    expect(seedOf(home).instructions).toBeNull();
+    expect(seedOf(home).instructions).toEqual([]);
+  });
+
+  test("a link of an earlier Ferry to the store copy of AGENTS.md is not an instruction file of its own", () => {
+    const home = makeHome();
+    const store = write(home, ".ferry/store/AGENTS.md", "house rules");
+    symlinkSync(store, join(home, "AGENTS.md"));
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    symlinkSync(store, join(home, ".claude", "CLAUDE.md"));
+
+    expect(text(seedOf(home))).toEqual([["AGENTS.md", "house rules"]]);
+  });
+
+  test("a change of one instruction file changes the identity", () => {
+    const home = makeHome();
+    write(home, ".claude/CLAUDE.md", "one");
+    const before = seedOf(home).identity;
+    write(home, ".claude/CLAUDE.md", "two");
+
+    expect(seedOf(home).identity).not.toBe(before);
   });
 });
 
@@ -853,7 +882,7 @@ describe("an empty home", () => {
     const seed = seedOf(makeHome());
 
     expect(seed.skills).toEqual([]);
-    expect(seed.instructions).toBeNull();
+    expect(seed.instructions).toEqual([]);
     expect(seed.identity).toMatch(/^[0-9a-f]{64}$/);
   });
 

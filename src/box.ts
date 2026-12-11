@@ -188,7 +188,7 @@ export async function runBoxAdd(input: BoxAddInput, dependencies: BoxCommandDepe
   // A file from before, for example of a removed box with this name, keeps its text.
   writeFileSync(instructionFile, "", { flag: "a" });
   dependencies.writeLine(
-    `Instructions for this box only: ${instructionFile}. Ferry puts its text into the instruction file of the box, after the Ferry header and before your ~/AGENTS.md.`,
+    `Instructions for this box only: ${instructionFile}. Ferry puts its text into each instruction file of the box, after the Ferry header and before your instruction file.`,
   );
   return {
     name: input.name,

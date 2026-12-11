@@ -14,7 +14,7 @@ Both machines have a checkout of the snapshot at `~/.ferry/store`. These paths a
 | Item | Paths |
 | --- | --- |
 | Skills | Each entry in `~/.agents/skills` and `~/.claude/skills`, and in the `skill_root` of a custom harness |
-| Instruction file | `~/AGENTS.md`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.pi/agent/AGENTS.md`, and the `instruction_file` of a custom harness |
+| Instruction files | Each of `~/AGENTS.md`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.pi/agent/AGENTS.md`, and the `instruction_file` of a custom harness that the operator machine has |
 | Claude subagents | `~/.claude/agents` |
 | Claude commands | `~/.claude/commands` |
 | Claude hook scripts | `~/.claude/hooks` |
@@ -24,7 +24,9 @@ Both machines have a checkout of the snapshot at `~/.ferry/store`. These paths a
 - Ferry does not manage the `.system` directory in a skill root. Codex owns it on each machine.
 - A skill directory inside a project, such as `./.claude/skills`, is not managed.
 
-On a box, each instruction file links to a generated file, `~/.ferry/box/AGENTS.md`. It has a Ferry header, your instructions for that box, and your `~/AGENTS.md`. See [Boxes](boxes.md#per-box-instructions).
+Each instruction file is a file of its own. `~/AGENTS.md` is at `AGENTS.md` in the snapshot, and each other file is below `instructions/`, such as `instructions/.claude/CLAUDE.md`. A box gets only the instruction files that the operator machine has. An instruction file that is a link to `~/AGENTS.md` is not a file of its own, so Ferry does not carry it, and the box does not load the same text two times.
+
+On a box, each instruction file links to its generated file below `~/.ferry/box`. It has a Ferry header, your instructions for that box, and the instruction file. See [Boxes](boxes.md#per-box-instructions).
 
 ## Settings keys
 

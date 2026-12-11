@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { runInit, type InitDependencies } from "../src/init.ts";
-import type { Seed } from "../src/manifest.ts";
+import { instructionStorePath, type Seed } from "../src/manifest.ts";
 import { BUILTIN_HARNESSES } from "../src/registry/builtin.ts";
 import { runUninstall, UninstallRefusal } from "../src/uninstall.ts";
 
@@ -39,12 +39,13 @@ describe("ferry uninstall", () => {
 
     expect(existsSync(join(home, ".ferry/uninstall.json"))).toBe(true);
     expect(existsSync(join(home, ".agents/skills/ferry/SKILL.md"))).toBe(true);
-    expect(lstatSync(join(home, ".claude/CLAUDE.md")).isSymbolicLink()).toBe(true);
+    // CLAUDE.md is a link of the user to ~/AGENTS.md, not a file of its own, so init leaves it.
+    expect(readlinkSync(join(home, ".claude/CLAUDE.md"))).toBe("../AGENTS.md");
     expect(realpathSync(join(home, ".claude/CLAUDE.md"))).toBe(join(home, ".ferry/store/AGENTS.md"));
 
     const result = runUninstall({ home, harnesses: BUILTIN_HARNESSES });
 
-    expect(result.restored).toBeGreaterThanOrEqual(3);
+    expect(result.restored).toBeGreaterThanOrEqual(2);
     expect(readFileSync(join(home, "AGENTS.md"), "utf8")).toBe("original instructions\n");
     expect(readFileSync(join(home, ".agents/skills/tdd/SKILL.md"), "utf8")).toBe("test first\n");
     expect(readFileSync(join(home, ".agents/skills/not-a-skill.txt"), "utf8")).toBe(
@@ -216,7 +217,7 @@ function writeStore(path: string, seed: Seed): void {
     mkdirSync(join(path, "roots", root.path), { recursive: true });
     for (const file of root.files) write(join(path, "roots", root.path, file.path), file.bytes);
   }
-  write(join(path, "AGENTS.md"), seed.instructions?.bytes ?? new Uint8Array());
+  for (const file of seed.instructions) write(join(path, instructionStorePath(file.path)), file.bytes);
 }
 
 function write(path: string, body: string | Uint8Array): void {

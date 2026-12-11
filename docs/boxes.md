@@ -280,13 +280,13 @@ With `[update] watch = true`, `ferry watch` runs the update once each day for th
 
 ## Box awareness
 
-On each sync, a box gets the generated file `~/.ferry/box/AGENTS.md`. The instruction files of the box link to it. The operator machine does not change. Ferry merges the file from three parts, in this order, with one blank line between them:
+A box gets only the instruction files that the operator machine has, such as `~/AGENTS.md` or `~/.claude/CLAUDE.md`. On each sync, the box gets a generated file below `~/.ferry/box` for each of them, such as `~/.ferry/box/AGENTS.md` for `~/AGENTS.md` and `~/.ferry/box/instructions/.claude/CLAUDE.md` for `~/.claude/CLAUDE.md`. The instruction file on the box links to its generated file. The operator machine does not change. Ferry merges each file from three parts, in this order, with one blank line between them:
 
 1. The Ferry header. It names the box and tells agents not to run `ferry sync` or edit Ferry-managed files there.
 2. The per-box instructions, from `~/.ferry/boxes/<name>/AGENTS.md` on the operator machine. Only the box `<name>` gets them. A missing or empty file adds nothing.
-3. The shared instructions, your `~/AGENTS.md`, byte for byte.
+3. The instruction file of the operator machine, byte for byte.
 
-Agents run `ferry whoami` to check where they are. It prints the role of the machine (operator machine or box), the box name, and the paths that Ferry manages. On a box, it also prints the parts of the merged instruction file.
+Agents run `ferry whoami` to check where they are. It prints the role of the machine (operator machine or box), the box name, and the paths that Ferry manages. On a box, it also prints the parts of each merged instruction file.
 
 Each sync writes the paths that it linked on the box into `~/.ferry/box/identity.json`. `ferry whoami` on the box lists those paths. So the list has no path of an agent that is off for the box, and it has the paths of your custom harnesses. A box that an earlier Ferry synced has no such record until the next sync. Until then, `ferry whoami` lists the paths of the built-in harnesses that are links of Ferry on the box.
 
@@ -296,8 +296,8 @@ Write the instructions for one box in `~/.ferry/boxes/<name>/AGENTS.md` on the o
 
 - `ferry box add` creates the file empty and prints its path.
 - `ferry init` does not create it, so create it by hand for your first box. A `[host]` config has one box with the name `default`.
-- Never edit `~/.ferry/box/AGENTS.md` on the box. Each sync writes it again.
-- A box gets an instruction file only when you have a `~/AGENTS.md`. Without one, Ferry warns and does not apply the per-box file.
+- Never edit the files in `~/.ferry/box` on the box. Each sync writes them again.
+- A box gets the per-box text only when the operator machine has an instruction file. Without one, Ferry warns and does not apply the per-box file.
 - The file never goes into the snapshot. It gets the same deny rules as `~/AGENTS.md`. A match stops the sync of that box only.
 - With `ferry watch`, a change to a per-box file syncs only its box, and publishes nothing.
 
@@ -339,7 +339,7 @@ On the box, `ferry expose -- <command>` runs a dev server and announces its port
 
 1. It removes the hooks of [`ferry notify`](status.md#agent-notifications) from `~/.claude/settings.json`. The other hooks stay. Without jq on the box, the hooks stay, and they do nothing without Ferry.
 2. It stops and removes each `ferry-*.service` user service, such as `ferry-paseo.service`. A stopped service stops its agents.
-3. It removes each skill link, instruction file link, and root link that points into the Ferry checkout or to `~/.ferry/box/AGENTS.md`. When `ferry sync --force` moved a file of yours to `~/.ferry/backups`, Ferry moves the newest backup of that path back.
+3. It removes each skill link, instruction file link, and root link that points into the Ferry checkout or into `~/.ferry/box`. When `ferry sync --force` moved a file of yours to `~/.ferry/backups`, Ferry moves the newest backup of that path back.
 4. It removes the ferry PATH block of `~/.profile`.
 5. It removes `~/.ferry/box`, `~/.ferry/exposed`, the agent events in `~/.ferry/events`, the [MCP gateway](#an-mcp-gateway-on-the-box) files and logins in `~/.ferry/mcp-gateway`, the checkout `~/.ferry/store`, the move record `~/.ferry/projects`, the Ferry binary `~/.local/bin/ferry`, and the marker `~/.ferry/box.json`.
 

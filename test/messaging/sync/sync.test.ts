@@ -21,7 +21,7 @@ const RELAY = "https://relay.example";
 const seed: Seed = {
   ok: true,
   skills: [],
-  instructions: null,
+  instructions: [],
   roots: [],
   settings: [{ harness: "claude", bytes: new TextEncoder().encode('{"model":"opus"}') }],
   mcp: [],

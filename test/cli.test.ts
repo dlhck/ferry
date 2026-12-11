@@ -214,7 +214,7 @@ describe("ferry --help", () => {
             localCheckout: "/home/david/.ferry/store",
             configPath: "/home/david/.ferry/config.toml",
             skills: ["tdd"],
-            instructions: true,
+            instructions: ["AGENTS.md", ".claude/CLAUDE.md"],
             links: [],
           },
         };
@@ -230,6 +230,7 @@ describe("ferry --help", () => {
     expect(received?.dryRun).toBe(true);
     expect(output).toContain("Init plan (no changes will be made):");
     expect(output).toContain("Probe: SSH connection to david@box");
+    expect(output).toContain("Publish: 1 skill, AGENTS.md, .claude/CLAUDE.md to snapshot.git");
     expect(output).toContain("Deny list:");
     for (const rule of denyRules()) {
       expect(output).toContain(`  ${rule.code}: ${rule.behavior} ${rule.description}`);

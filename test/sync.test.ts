@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, posix } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { ApplyError, apply } from "../src/apply.ts";
 import { buildProgram, runCli } from "../src/cli.ts";
 import type { OperatorConfig } from "../src/config.ts";
@@ -54,7 +54,7 @@ const config: OperatorConfig = {
 const seed: Seed = {
   ok: true,
   skills: [],
-  instructions: null,
+  instructions: [],
   roots: [],
   settings: [],
   mcp: [],
@@ -493,7 +493,10 @@ describe("runSync", () => {
           "if [ -d '/srv/ferry/.ferry/store/.git' ]; then git -C '/srv/ferry/.ferry/store' status --porcelain=v1 -z --untracked-files=all && git -C '/srv/ferry/.ferry/store' fetch --quiet && git -C '/srv/ferry/.ferry/store' reset --quiet --hard 'abc123' && git -C '/srv/ferry/.ferry/store' clean --quiet --force -d; else mkdir -p '/srv/ferry/.ferry' && git clone 'git@example.test:operator/ferry-store.git' '/srv/ferry/.ferry/store'; fi",
         options: { agentForwarding: "git" },
       },
-      { command: writeBoxFilesCommand("/srv/ferry", "/srv/ferry/.ferry/store", "default"), options: undefined },
+      {
+        command: writeBoxFilesCommand("/srv/ferry", "/srv/ferry/.ferry/store", "default", ["AGENTS.md", ".claude/CLAUDE.md", ".codex/AGENTS.md", ".pi/agent/AGENTS.md"]),
+        options: undefined,
+      },
       // After Apply, the box gets the record of the paths that Apply keeps linked.
       {
         command: recordManagedPathsCommand("/srv/ferry", "default", false, {
@@ -2546,7 +2549,7 @@ describe("sync with per-box instructions", () => {
     const dependencies: SyncDependencies = {
       readConfig: () => fleetConfig,
       publisher: () => "operator-machine",
-      readSeed: () => ({ ...seed, instructions: shared === null ? null : { bytes: new TextEncoder().encode(shared) } }),
+      readSeed: () => ({ ...seed, instructions: shared === null ? [] : [{ path: "AGENTS.md", bytes: new TextEncoder().encode(shared) }] }),
       createLink: (target) => {
         const name = /box-([a-z]+)\./.exec((target as { destination: string }).destination)![1]!;
         return {
@@ -2637,7 +2640,7 @@ describe("sync with per-box instructions", () => {
     const file = join(clean.home, ".ferry/boxes/a/AGENTS.md");
     expect(plans.filter((line) => line.includes("Box instructions:"))).toHaveLength(1);
     expect(plans.find((line) => line.startsWith("[a] Sync plan:"))).toContain(
-      `[a] Box instructions: ${file} -> $HOME/.ferry/box/AGENTS.md, between the Ferry header and the shared AGENTS.md`,
+      `[a] Box instructions: ${file} -> each instruction file in $HOME/.ferry/box, between the Ferry header and the instruction file`,
     );
     expect(plans.join("\n")).not.toContain("GPU");
 
@@ -2654,7 +2657,7 @@ describe("sync with per-box instructions", () => {
     await runSync({ home }, dependencies);
 
     expect(lines).toContain(
-      `[a] Warning: Ferry did not apply ${join(home, ".ferry/boxes/a/AGENTS.md")}, because this machine has no ~/AGENTS.md. The box gets no instruction file.`,
+      `[a] Warning: Ferry did not apply ${join(home, ".ferry/boxes/a/AGENTS.md")}, because this machine has no instruction file. The box gets no instruction file.`,
     );
     expect(existsSync(join(home, "..", "box-a", ".ferry", "box", "AGENTS.md"))).toBe(false);
     expect(JSON.parse(readFileSync(join(home, "..", "box-a", ".ferry", "box", "identity.json"), "utf8"))).toEqual({
@@ -2689,10 +2692,15 @@ describe("sync records the managed paths of a box", () => {
     const boxHome = join(root, "box");
     mkdirSync(join(boxHome, ".ferry", "store", "skills", "unslop"), { recursive: true });
     writeFileSync(join(boxHome, ".ferry", "store", "AGENTS.md"), "shared\n");
+    // The operator machine has no Codex instruction file, so the store has none.
+    for (const file of [".claude/CLAUDE.md", ".config/opencode/AGENTS.md"]) {
+      mkdirSync(dirname(join(boxHome, ".ferry", "store", "instructions", file)), { recursive: true });
+      writeFileSync(join(boxHome, ".ferry", "store", "instructions", file), `${file}\n`);
+    }
     const dependencies: SyncDependencies = {
       readConfig: () => ({ ...config, tools: { pi: "off" }, harness: [customHarness] }) as OperatorConfig,
       publisher: () => "operator-machine",
-      readSeed: () => ({ ...seed, instructions: { bytes: new TextEncoder().encode("shared\n") } }),
+      readSeed: () => ({ ...seed, instructions: [{ path: "AGENTS.md", bytes: new TextEncoder().encode("shared\n") }] }),
       createLink: () => ({
         run: async (command, options) => {
           if (command.startsWith("printf")) return { ok: true, address: "box", stdout: `${boxHome}\n`, stderr: "" };
@@ -2740,7 +2748,7 @@ describe("sync records the managed paths of a box", () => {
       name: "default",
       boxInstructions: false,
       managedPaths: {
-        instructionFiles: ["AGENTS.md", ".claude/CLAUDE.md", ".codex/AGENTS.md", ".config/opencode/AGENTS.md"],
+        instructionFiles: ["AGENTS.md", ".claude/CLAUDE.md", ".config/opencode/AGENTS.md"],
         skillRoots: [".agents/skills", ".claude/skills", ".config/opencode/skills"],
         roots: [],
       },
@@ -2750,7 +2758,6 @@ describe("sync records the managed paths of a box", () => {
       "Managed paths:",
       "  ~/AGENTS.md",
       "  ~/.claude/CLAUDE.md",
-      "  ~/.codex/AGENTS.md",
       "  ~/.config/opencode/AGENTS.md",
       "  ~/.agents/skills/<skill>",
       "  ~/.claude/skills/<skill>",
@@ -2759,7 +2766,7 @@ describe("sync records the managed paths of a box", () => {
     expect(existsSync(join(boxHome, ".pi"))).toBe(false);
     expect(lstatSync(join(boxHome, ".config", "opencode", "AGENTS.md")).isSymbolicLink()).toBe(true);
     expect(JSON.parse((await whoami(["--json"]))[0] ?? "").result.managedPaths).toEqual({
-      instructionFiles: ["~/AGENTS.md", "~/.claude/CLAUDE.md", "~/.codex/AGENTS.md", "~/.config/opencode/AGENTS.md"],
+      instructionFiles: ["~/AGENTS.md", "~/.claude/CLAUDE.md", "~/.config/opencode/AGENTS.md"],
       skillRoots: ["~/.agents/skills", "~/.claude/skills", "~/.config/opencode/skills"],
       roots: [],
     });

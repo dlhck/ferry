@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { buildProgram } from "../src/cli.ts";
 import { readConfig } from "../src/config.ts";
 import { InitRefusal, runInit, type InitDependencies } from "../src/init.ts";
-import type { Seed } from "../src/manifest.ts";
+import { instructionStorePath, type Seed } from "../src/manifest.ts";
 import { BUILTIN_HARNESSES } from "../src/registry/builtin.ts";
 import { fakeTerminal, recordProgress } from "./fake-progress.ts";
 
@@ -69,7 +69,7 @@ function writeStore(path: string, seed: Seed): void {
   for (const skill of seed.skills) {
     for (const file of skill.files) writeFile(join(path, "skills", skill.name, file.path), file.bytes);
   }
-  writeFile(join(path, "AGENTS.md"), seed.instructions?.bytes ?? new Uint8Array());
+  for (const file of seed.instructions) writeFile(join(path, instructionStorePath(file.path)), file.bytes);
 }
 
 function writeFile(path: string, body: string | Uint8Array): void {
@@ -110,7 +110,7 @@ describe("ferry init", () => {
         localCheckout: join(home, ".ferry/store"),
         configPath: join(home, ".ferry/config.toml"),
         skills: ["tdd"],
-        instructions: true,
+        instructions: ["AGENTS.md"],
       },
     });
     if (!result.dryRun) throw new Error("expected a dry-run result");
@@ -120,11 +120,8 @@ describe("ferry init", () => {
       target: join(home, ".ferry/store/skills/tdd"),
     });
     expect(result.plan.links.some((link) => link.path.includes(".codex/skills"))).toBe(false);
-    expect(result.plan.links).toContainEqual({
-      harness: "Claude",
-      path: join(home, ".claude/CLAUDE.md"),
-      target: join(home, ".ferry/store/AGENTS.md"),
-    });
+    // The home has no CLAUDE.md, so init does not link one to AGENTS.md.
+    expect(result.plan.links.some((link) => link.path === join(home, ".claude/CLAUDE.md"))).toBe(false);
     expect(result.plan.links).toContainEqual({
       harness: "Claude",
       path: join(home, ".claude/commands"),
@@ -165,9 +162,7 @@ describe("ferry init", () => {
       expect(realpathSync(join(home, root, "tdd"))).toBe(join(home, ".ferry/store/skills/tdd"));
     }
     expect(realpathSync(join(home, "AGENTS.md"))).toBe(join(home, ".ferry/store/AGENTS.md"));
-    expect(realpathSync(join(home, ".claude/CLAUDE.md"))).toBe(
-      join(home, ".ferry/store/AGENTS.md"),
-    );
+    expect(existsSync(join(home, ".claude/CLAUDE.md"))).toBe(false);
   });
 
   test("a Manifest clash refuses before Link, Store, Apply, or config writes", async () => {

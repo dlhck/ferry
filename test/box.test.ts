@@ -201,7 +201,7 @@ describe("ferry box add", () => {
     expect(lines).toEqual([
       "Add box c: ssh dev@box-c.example",
       "Added box c.",
-      `Instructions for this box only: ${instructionFile}. Ferry puts its text into the instruction file of the box, after the Ferry header and before your ~/AGENTS.md.`,
+      `Instructions for this box only: ${instructionFile}. Ferry puts its text into each instruction file of the box, after the Ferry header and before your instruction file.`,
     ]);
     expect(readFileSync(instructionFile, "utf8")).toBe("");
   });
@@ -305,7 +305,7 @@ describe("ferry box add", () => {
         "The config has a [host] table. Ferry moves it to [box.default], adds [box.b], and sets default_box = \"default\".",
         "install, auth, move, tunnel, and integrations enable|disable still use the old host when you give no --box.",
         "Added box b.",
-        `Instructions for this box only: ${join(home, ".ferry/boxes/b/AGENTS.md")}. Ferry puts its text into the instruction file of the box, after the Ferry header and before your ~/AGENTS.md.`,
+        `Instructions for this box only: ${join(home, ".ferry/boxes/b/AGENTS.md")}. Ferry puts its text into each instruction file of the box, after the Ferry header and before your instruction file.`,
       ]);
       expect(confirms).toEqual(["Change the config and add box b?"]);
       expect(progress.events.indexOf("pause")).toBeLessThan(progress.events.indexOf("start:Connecting to the box"));

@@ -1,4 +1,7 @@
-/** Convert newly published local skill and extra root directories into managed links. */
+/**
+ * Convert newly published local skill and extra root directories into managed
+ * links, and remove the instruction links of earlier Ferry versions.
+ */
 
 import {
   lstatSync,
@@ -42,6 +45,12 @@ export function adoptPublishedSkills(
   }
   // An extra root that appeared after init links whole, as Apply links it on the box.
   for (const root of seed.roots) adopt(join(home, root.path), join(store, "roots", root.path));
+  // Earlier Ferry versions linked each instruction file to the store copy of ~/AGENTS.md. The seed does not carry those links.
+  for (const harness of harnesses) {
+    if (harness.instructionFile && harness.instructionFile !== "AGENTS.md") {
+      removeStoreLink(join(home, harness.instructionFile), join(store, "AGENTS.md"));
+    }
+  }
 }
 
 function adopt(source: string, target: string): void {

@@ -1,7 +1,6 @@
 /** Plan and commit one-way links from a target home into a store checkout. */
 
 import {
-  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -23,9 +22,9 @@ import {
   type TargetInspection,
   type TargetInspectionRequest,
 } from "./apply-remote.ts";
-import { BOX_INSTRUCTIONS, type ManagedPaths } from "./box-identity.ts";
+import { BOX_INSTRUCTIONS, boxInstructionsPath, type ManagedPaths } from "./box-identity.ts";
 import type { Link } from "./link.ts";
-import { CODEX_SYSTEM_SKILLS } from "./manifest.ts";
+import { CODEX_SYSTEM_SKILLS, instructionStorePath } from "./manifest.ts";
 import { ownsSkills, type HarnessDescriptor } from "./registry/types.ts";
 
 export type ApplyInput = {
@@ -45,8 +44,8 @@ export type ApplyInput = {
 };
 
 /**
- * A remote target is a box. On a box, the instruction files link to the
- * generated `~/.ferry/box/AGENTS.md`, which sync writes before Apply.
+ * A remote target is a box. On a box, each instruction file links to its
+ * generated file below `~/.ferry/box`, which sync writes before Apply.
  */
 export type RemoteApplyInput = ApplyInput & {
   readonly link: Pick<Link, "run">;
@@ -136,7 +135,7 @@ export function planApply(input: ApplyInput): ApplyPlan {
     timestamp,
     inspectLocalTarget(request),
     join,
-    join(checkout, "AGENTS.md"),
+    (file) => join(checkout, instructionStorePath(file)),
   );
 }
 
@@ -184,7 +183,7 @@ async function applyRemote(input: RemoteApplyInput): Promise<ApplyPlan> {
     timestamp,
     inspection,
     posix.join,
-    posix.join(targetHome, BOX_INSTRUCTIONS),
+    (file) => posix.join(targetHome, boxInstructionsPath(file)),
   );
   if (input.dryRun) return plan;
   refusePlan(plan);
@@ -214,7 +213,11 @@ function inspectionRequest(
 ): TargetInspectionRequest {
   return {
     storeSkills: joinPath(checkout, "skills"),
-    instructions: joinPath(checkout, "AGENTS.md"),
+    instructionSources: [
+      ...new Set(harnesses.flatMap((harness) =>
+        harness.instructionFile ? [joinPath(checkout, instructionStorePath(harness.instructionFile))] : [],
+      )),
+    ],
     targetRoots: harnesses.flatMap((harness) =>
       harness.skillRoot
         ? [{
@@ -267,8 +270,8 @@ function planInspection(
   timestamp: string,
   inspection: TargetInspection,
   joinPath: (...paths: string[]) => string,
-  /** The link target of the instruction files: the checkout AGENTS.md, or the generated box file. */
-  instructions: string,
+  /** The link target of an instruction file: its store copy, or its generated box file. */
+  instructionTarget: (file: string) => string,
 ): ApplyPlan {
   const storeSkills = joinPath(checkout, "skills");
   // An older snapshot can still hold the Codex system skills. Links to them are leftovers.
@@ -311,23 +314,43 @@ function planInspection(
     );
   }
 
-  if (inspection.instructionExists) {
-    for (const harness of harnesses) {
-      if (!harness.instructionFile) continue;
-      managed.instructionFiles.add(harness.instructionFile);
-      planLink(
-        harness.name,
-        joinPath(targetHome, harness.instructionFile),
-        instructions,
-        force,
-        joinPath(
-          backupDirectory(joinPath, targetHome, timestamp, harness.id),
-          nameOf(harness.instructionFile),
-        ),
-        inspection,
-        actions,
-      );
+  /**
+   * Remove the link of an instruction file that Apply does not link. Earlier
+   * Ferry versions linked each instruction file to the store copy of
+   * `~/AGENTS.md` or to its generated box file, so those links are Ferry's too.
+   */
+  const removeInstructionLink = (harness: string, file: string): void => {
+    const path = joinPath(targetHome, file);
+    const state = inspection.paths.get(path);
+    const targets = [
+      instructionTarget(file),
+      joinPath(checkout, instructionStorePath(file)),
+      joinPath(checkout, "AGENTS.md"),
+      joinPath(targetHome, BOX_INSTRUCTIONS),
+    ];
+    if (state?.kind === "symlink" && targets.includes(state.resolvedLink)) {
+      actions.push({ kind: "delete-managed-link", harness, path, expectedTarget: state.resolvedLink });
     }
+  };
+
+  // Each instruction file links to its own source, and only when the checkout has it.
+  for (const harness of harnesses) {
+    const file = harness.instructionFile;
+    if (!file) continue;
+    if (!inspection.instructionSources.has(joinPath(checkout, instructionStorePath(file)))) {
+      removeInstructionLink(harness.name, file);
+      continue;
+    }
+    managed.instructionFiles.add(file);
+    planLink(
+      harness.name,
+      joinPath(targetHome, file),
+      instructionTarget(file),
+      force,
+      joinPath(backupDirectory(joinPath, targetHome, timestamp, harness.id), nameOf(file)),
+      inspection,
+      actions,
+    );
   }
 
   // An extra root links whole. A root the checkout lacks stays as it is.
@@ -354,17 +377,12 @@ function planInspection(
       // The other entries of an off harness are not Ferry's, so the plan does not list them as unmanaged.
       planRemovedNames(harness.name, root, storeSkills, snapshotNames, inspection.roots.get(root) ?? [], actions, [], joinPath, true);
     }
-    // An instruction link from before the generated box file points into the checkout.
-    const links = [
-      ...(harness.instructionFile
-        ? [[harness.instructionFile, [instructions, joinPath(checkout, "AGENTS.md")]] as const]
-        : []),
-      ...(harness.extraRoots ?? []).map((root) => [root, [joinPath(checkout, "roots", root)]] as const),
-    ];
-    for (const [path, targets] of links) {
-      const state = inspection.paths.get(joinPath(targetHome, path));
-      if (state?.kind === "symlink" && targets.includes(state.resolvedLink)) {
-        actions.push({ kind: "delete-managed-link", harness: harness.name, path: joinPath(targetHome, path), expectedTarget: state.resolvedLink });
+    if (harness.instructionFile) removeInstructionLink(harness.name, harness.instructionFile);
+    for (const root of harness.extraRoots ?? []) {
+      const path = joinPath(targetHome, root);
+      const state = inspection.paths.get(path);
+      if (state?.kind === "symlink" && state.resolvedLink === joinPath(checkout, "roots", root)) {
+        actions.push({ kind: "delete-managed-link", harness: harness.name, path, expectedTarget: state.resolvedLink });
       }
     }
   }
@@ -473,7 +491,7 @@ function inspectLocalTarget(request: TargetInspectionRequest): TargetInspection 
   }
   return {
     skillNames,
-    instructionExists: existsSync(request.instructions),
+    instructionSources: new Set(request.instructionSources.filter(isFile)),
     rootSources,
     paths,
     roots,
@@ -585,6 +603,14 @@ function resolvedLink(path: string): string {
 
 function currentTimestamp(): string {
   return new Date().toISOString().replaceAll(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+}
+
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
 }
 
 function isDirectory(path: string): boolean {

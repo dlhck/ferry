@@ -67,24 +67,40 @@ function write(path: string, body: string): void {
   writeFileSync(path, body);
 }
 
+/** The store path of each builtin instruction file. */
+const INSTRUCTION_COPIES = {
+  "AGENTS.md": "AGENTS.md",
+  ".claude/CLAUDE.md": "instructions/.claude/CLAUDE.md",
+  ".codex/AGENTS.md": "instructions/.codex/AGENTS.md",
+  ".pi/agent/AGENTS.md": "instructions/.pi/agent/AGENTS.md",
+};
+
+/** A checkout with each builtin instruction file. */
 function makeCheckout(root: string, skills: readonly string[] = ["tdd", "unslop"]): string {
   const checkout = join(root, "store space '$HOME' $(touch checkout-injected)");
   for (const name of skills) write(join(checkout, "skills", name, "SKILL.md"), name);
-  write(join(checkout, "AGENTS.md"), "global instructions");
+  for (const [file, copy] of Object.entries(INSTRUCTION_COPIES)) write(join(checkout, copy), `instructions of ${file}`);
   return checkout;
 }
 
-/** A remote target is a box. Its instruction files link to the generated box file, not to the checkout. */
+/** Write the generated box file of each builtin instruction file, as sync does before Apply. */
+function writeBoxFiles(home: string): void {
+  for (const [file, copy] of Object.entries(INSTRUCTION_COPIES)) {
+    write(join(home, ".ferry", "box", copy), `box header\n\ninstructions of ${file}`);
+  }
+}
+
+/** A remote target is a box. Its instruction files link to their generated box files, not to the checkout. */
 function boxPlan(plan: ApplyPlan): ApplyPlan {
-  const checkoutInstructions = join(plan.checkout, "AGENTS.md");
-  const boxInstructions = join(plan.targetHome, ".ferry", "box", "AGENTS.md");
+  const toBox = (target: string) => {
+    const copy = Object.values(INSTRUCTION_COPIES).find((path) => target === join(plan.checkout, path));
+    return copy === undefined ? target : join(plan.targetHome, ".ferry", "box", copy);
+  };
   return {
     ...plan,
     actions: plan.actions.map((action) => {
-      if ("target" in action && action.target === checkoutInstructions) return { ...action, target: boxInstructions };
-      if ("expectedTarget" in action && action.expectedTarget === checkoutInstructions) {
-        return { ...action, expectedTarget: boxInstructions };
-      }
+      if ("target" in action) return { ...action, target: toBox(action.target) };
+      if ("expectedTarget" in action) return { ...action, expectedTarget: toBox(action.expectedTarget) };
       return action;
     }),
   };
@@ -282,7 +298,7 @@ describe("remote apply of the box instructions", () => {
     const root = makeRoot("remote-box-instructions");
     const checkout = makeCheckout(root, ["unslop"]);
     const home = join(root, "home");
-    write(join(home, ".ferry", "box", "AGENTS.md"), "box header\n\nglobal instructions");
+    writeBoxFiles(home);
     // A box from before the generated file links the instructions into the checkout.
     symlinkSync(join(checkout, "AGENTS.md"), join(home, "AGENTS.md"));
 
@@ -294,8 +310,36 @@ describe("remote apply of the box instructions", () => {
       path: join(home, "AGENTS.md"),
       target: join(home, ".ferry", "box", "AGENTS.md"),
     });
-    expect(readFileSync(join(home, "AGENTS.md"), "utf8")).toBe("box header\n\nglobal instructions");
-    expect(readFileSync(join(home, ".codex", "AGENTS.md"), "utf8")).toBe("box header\n\nglobal instructions");
+    expect(readFileSync(join(home, "AGENTS.md"), "utf8")).toBe("box header\n\ninstructions of AGENTS.md");
+    expect(readFileSync(join(home, ".codex", "AGENTS.md"), "utf8")).toBe("box header\n\ninstructions of .codex/AGENTS.md");
+  });
+
+  test("moves a CLAUDE.md link of an earlier Ferry to its own generated file, or removes it when the snapshot has no CLAUDE.md", async () => {
+    const root = makeRoot("remote-box-claude");
+    const checkout = makeCheckout(root, ["unslop"]);
+    const home = join(root, "home");
+    writeBoxFiles(home);
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    // An earlier Ferry linked CLAUDE.md to the generated file of ~/AGENTS.md.
+    symlinkSync(join(home, ".ferry", "box", "AGENTS.md"), join(home, ".claude", "CLAUDE.md"));
+    const link = new ShellLink(root);
+
+    await apply({ checkout, targetHome: home, harnesses: BUILTIN_HARNESSES, link });
+    expect(readFileSync(join(home, ".claude", "CLAUDE.md"), "utf8")).toBe("box header\n\ninstructions of .claude/CLAUDE.md");
+
+    rmSync(join(checkout, "instructions", ".claude", "CLAUDE.md"));
+    rmSync(join(home, ".claude", "CLAUDE.md"));
+    symlinkSync(join(home, ".ferry", "box", "AGENTS.md"), join(home, ".claude", "CLAUDE.md"));
+    const plan = await apply({ checkout, targetHome: home, harnesses: BUILTIN_HARNESSES, link });
+
+    expect(plan.actions).toEqual([{
+      kind: "delete-managed-link",
+      harness: "Claude",
+      path: join(home, ".claude", "CLAUDE.md"),
+      expectedTarget: join(home, ".ferry", "box", "AGENTS.md"),
+    }]);
+    expect(existsSync(join(home, ".claude", "CLAUDE.md"))).toBe(false);
+    expect(plan.managed.instructionFiles).not.toContain(".claude/CLAUDE.md");
   });
 
   test("an off harness also removes an instruction link into the checkout", async () => {
@@ -368,7 +412,7 @@ describe("remote apply of an off harness", () => {
     const home = join(root, "home");
     mkdirSync(home);
     const link = new ShellLink(root);
-    write(join(home, ".ferry", "box", "AGENTS.md"), "box header\n\nglobal instructions");
+    writeBoxFiles(home);
     await apply({ checkout, targetHome: home, harnesses: BUILTIN_HARNESSES, link });
     // An earlier Ferry linked store skills into .pi/agent/skills.
     const piSkill = join(home, ".pi", "agent", "skills", "tdd");
@@ -379,7 +423,7 @@ describe("remote apply of an off harness", () => {
     const elsewhere = join(root, "elsewhere");
     mkdirSync(elsewhere);
     symlinkSync(elsewhere, join(home, ".pi", "agent", "skills", "other"));
-    expect(realpathSync(join(home, ".pi", "agent", "AGENTS.md"))).toBe(realpathSync(join(home, ".ferry", "box", "AGENTS.md")));
+    expect(realpathSync(join(home, ".pi", "agent", "AGENTS.md"))).toBe(realpathSync(join(home, ".ferry", "box", "instructions", ".pi", "agent", "AGENTS.md")));
 
     const input = { checkout, targetHome: home, harnesses: withoutHarness("pi"), offHarnesses: harness("pi") };
     const remote = await apply({ ...input, link });
@@ -390,7 +434,7 @@ describe("remote apply of an off harness", () => {
         kind: "delete-managed-link",
         harness: "Pi",
         path: join(home, ".pi", "agent", "AGENTS.md"),
-        expectedTarget: join(home, ".ferry", "box", "AGENTS.md"),
+        expectedTarget: join(home, ".ferry", "box", "instructions", ".pi", "agent", "AGENTS.md"),
       },
     ]);
     expect(remote.unmanaged).toEqual([]);
@@ -399,7 +443,7 @@ describe("remote apply of an off harness", () => {
     expect(readFileSync(join(home, ".pi", "agent", "settings.json"), "utf8")).toBe("{}");
     expect(readFileSync(join(home, ".pi", "agent", "skills", "mine", "SKILL.md"), "utf8")).toBe("own skill");
     expect(realpathSync(join(home, ".pi", "agent", "skills", "other"))).toBe(realpathSync(elsewhere));
-    expect(realpathSync(join(home, ".codex", "AGENTS.md"))).toBe(realpathSync(join(home, ".ferry", "box", "AGENTS.md")));
+    expect(realpathSync(join(home, ".codex", "AGENTS.md"))).toBe(realpathSync(join(home, ".ferry", "box", "instructions", ".codex", "AGENTS.md")));
 
     // A second sync finds nothing more to remove.
     expect((await apply({ ...input, link })).actions).toEqual([]);
@@ -456,6 +500,7 @@ describe("the managed paths of a remote apply", () => {
     // The checkout holds two of the four extra roots.
     write(join(checkout, "roots", ".claude", "agents", "reviewer.md"), "review agent");
     write(join(checkout, "roots", ".config", "opencode", "commands", "ship.md"), "ship");
+    write(join(checkout, "instructions", ".config", "opencode", "AGENTS.md"), "opencode rules");
     const home = join(root, "home");
     mkdirSync(home);
 
@@ -485,6 +530,7 @@ describe("the managed paths of a remote apply", () => {
     const root = makeRoot("remote-managed-no-instructions");
     const checkout = makeCheckout(root, ["unslop"]);
     rmSync(join(checkout, "AGENTS.md"));
+    rmSync(join(checkout, "instructions"), { recursive: true });
     const home = join(root, "home");
     mkdirSync(home);
 
