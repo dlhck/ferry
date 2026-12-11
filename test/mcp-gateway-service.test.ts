@@ -24,7 +24,7 @@ const LINEAR = "https://mcp.linear.example/mcp";
 const seed: Seed = {
   ok: true,
   skills: [],
-  instructions: null,
+  instructions: [],
   roots: [],
   settings: [],
   mcp: [

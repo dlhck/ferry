@@ -10,7 +10,7 @@
 
 import { posix } from "node:path";
 import { BOX_MARKER } from "./box-ferry.ts";
-import { BOX_DIRECTORY, BOX_INSTRUCTIONS } from "./box-identity.ts";
+import { BOX_DIRECTORY } from "./box-identity.ts";
 import { BOX_PROJECTS_RECORD, boxWorkLines, readBoxWork, type BoxWork } from "./box-work.ts";
 import { quoteShell } from "./box-settings.ts";
 import { FerryError, linkFailure } from "./errors.ts";
@@ -165,7 +165,7 @@ export async function planBoxUninstall(
   const links = [...found]
     .filter(([path, text]) => {
       const target = posix.resolve(home, posix.dirname(path), text);
-      return target === store || target.startsWith(`${store}/`) || target === posix.join(home, BOX_INSTRUCTIONS);
+      return target === store || target.startsWith(`${store}/`) || target.startsWith(`${posix.join(home, BOX_DIRECTORY)}/`);
     })
     .map(([path, text]) => {
       const [newest] = harnesses

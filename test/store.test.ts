@@ -42,7 +42,7 @@ function seed(body = "Use small commits.\n"): Seed {
         files: [{ path: "SKILL.md", bytes: Buffer.from(body), executable: false }],
       },
     ],
-    instructions: { bytes: Buffer.from("Keep changes surgical.\n") },
+    instructions: [{ path: "AGENTS.md", bytes: Buffer.from("Keep changes surgical.\n") }],
     roots: [],
     settings: [],
     mcp: [],
@@ -139,7 +139,7 @@ const expectedMetadata = {
 
 function expectedFiles(value = seed()): Map<string, Uint8Array> {
   return new Map([
-    ["AGENTS.md", value.instructions?.bytes ?? new Uint8Array()],
+    ...value.instructions.map((file) => [file.path, file.bytes] as [string, Uint8Array]),
     ["ferry.json", Buffer.from(`${JSON.stringify(expectedMetadata, null, 2)}\n`)],
     ["skills/tdd/SKILL.md", value.skills[0]?.files[0]?.bytes ?? new Uint8Array()],
   ]);
@@ -188,7 +188,7 @@ class FakeGit implements GitRunner {
       const bytes = this.remoteFiles.get(path);
       return bytes ? { status: 0, stdout: bytes, stderr: new Uint8Array() } : fail();
     }
-    if (args[0] === "add") return ok();
+    if (args[0] === "add" || args[0] === "rm") return ok();
     if (args[0] === "diff") {
       return sameFiles(readManagedFiles(this.checkout), this.localFiles) ? ok() : fail(1);
     }
@@ -575,6 +575,32 @@ describe("store file modes", () => {
     realGit(box, "fetch", "--quiet");
     realGit(box, "reset", "--quiet", "--hard", "@{upstream}");
     expect(executable(join(box, "skills", "runner", "scripts", "run.sh"))).toBe(false);
+  });
+
+  test("keeps each instruction file at its own path, and drops AGENTS.md when the home no longer has it", async () => {
+    const root = makeHome();
+    const home = join(root, "home");
+    const remote = join(root, "snapshot.git");
+    realGit(root, "init", "--quiet", "--bare", remote);
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    writeFileSync(join(home, "AGENTS.md"), "shared\n");
+    writeFileSync(join(home, ".claude", "CLAUDE.md"), "claude\n");
+
+    const first = readSeed(home, BUILTIN_HARNESSES);
+    if (!first.ok) throw new Error("expected a seed");
+    const store = await openStore(remote, first, { home, harnesses: BUILTIN_HARNESSES });
+    realGit(store.path, "config", "user.name", "Ferry Operator");
+    realGit(store.path, "config", "user.email", "operator@example.com");
+    expect((await store.publish(first)).published).toBe(true);
+    const tracked = () => realGit(store.path, "ls-tree", "-r", "--name-only", "HEAD").split("\n").filter((path) => !path.startsWith("skills/") && path !== "ferry.json" && path !== "");
+    expect(tracked()).toEqual(["AGENTS.md", "instructions/.claude/CLAUDE.md"]);
+    expect(realGit(store.path, "show", "HEAD:instructions/.claude/CLAUDE.md")).toBe("claude\n");
+
+    rmSync(join(home, "AGENTS.md"));
+    const second = readSeed(home, BUILTIN_HARNESSES);
+    if (!second.ok) throw new Error("expected a seed");
+    expect((await store.publish(second)).published).toBe(true);
+    expect(tracked()).toEqual(["instructions/.claude/CLAUDE.md"]);
   });
 
   test("carries a Claude hook script to the box checkout, and the script runs there", async () => {

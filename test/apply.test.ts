@@ -36,10 +36,23 @@ function write(path: string, body: string): void {
   writeFileSync(path, body);
 }
 
-function makeCheckout(skills: readonly string[] = ["tdd", "unslop"]): string {
+/** The store copy of each builtin instruction file. */
+const storeInstructions = (checkout: string) => ({
+  "AGENTS.md": join(checkout, "AGENTS.md"),
+  ".claude/CLAUDE.md": join(checkout, "instructions", ".claude", "CLAUDE.md"),
+  ".codex/AGENTS.md": join(checkout, "instructions", ".codex", "AGENTS.md"),
+  ".pi/agent/AGENTS.md": join(checkout, "instructions", ".pi", "agent", "AGENTS.md"),
+});
+
+/** A checkout with each builtin instruction file, or with only the files in `instructions`. */
+function makeCheckout(
+  skills: readonly string[] = ["tdd", "unslop"],
+  instructions: readonly string[] = Object.keys(storeInstructions("")),
+): string {
   const checkout = makeRoot("store");
   for (const name of skills) write(join(checkout, "skills", name, "SKILL.md"), name);
-  write(join(checkout, "AGENTS.md"), "global instructions");
+  const copies: Record<string, string> = storeInstructions(checkout);
+  for (const file of instructions) write(copies[file]!, `instructions of ${file}`);
   return checkout;
 }
 
@@ -61,10 +74,9 @@ describe("apply plan and commit", () => {
     for (const root of sharedSkillRoots) {
       expect(existsSync(join(home, root))).toBe(false);
     }
-    expect(realpathSync(join(home, "AGENTS.md"))).toBe(join(checkout, "AGENTS.md"));
-    expect(realpathSync(join(home, ".claude", "CLAUDE.md"))).toBe(join(checkout, "AGENTS.md"));
-    expect(realpathSync(join(home, ".codex", "AGENTS.md"))).toBe(join(checkout, "AGENTS.md"));
-    expect(realpathSync(join(home, ".pi", "agent", "AGENTS.md"))).toBe(join(checkout, "AGENTS.md"));
+    for (const [file, copy] of Object.entries(storeInstructions(checkout))) {
+      expect(realpathSync(join(home, file))).toBe(copy);
+    }
   });
 
   test("leftover store links in shared skill roots are removed", () => {
@@ -323,11 +335,58 @@ describe("off harnesses", () => {
         kind: "delete-managed-link",
         harness: "Pi",
         path: join(home, ".pi", "agent", "AGENTS.md"),
-        expectedTarget: join(checkout, "AGENTS.md"),
+        expectedTarget: storeInstructions(checkout)[".pi/agent/AGENTS.md"],
       },
     ]);
     expect(existsSync(join(home, ".pi", "agent", "AGENTS.md"))).toBe(false);
     expect(readFileSync(join(home, ".pi", "agent", "settings.json"), "utf8")).toBe("{}");
-    expect(realpathSync(join(home, ".codex", "AGENTS.md"))).toBe(join(checkout, "AGENTS.md"));
+    expect(realpathSync(join(home, ".codex", "AGENTS.md"))).toBe(storeInstructions(checkout)[".codex/AGENTS.md"]);
+  });
+});
+
+describe("instruction files", () => {
+  test("link only the files that the checkout has, each to its own copy", () => {
+    const checkout = makeCheckout(["tdd"], [".claude/CLAUDE.md"]);
+    const home = makeRoot("home");
+
+    const plan = apply({ checkout, targetHome: home, harnesses: BUILTIN_HARNESSES });
+
+    expect(readFileSync(join(home, ".claude", "CLAUDE.md"), "utf8")).toBe("instructions of .claude/CLAUDE.md");
+    for (const file of ["AGENTS.md", ".codex/AGENTS.md", ".pi/agent/AGENTS.md"]) {
+      expect(existsSync(join(home, file))).toBe(false);
+    }
+    expect(plan.managed.instructionFiles).toEqual([".claude/CLAUDE.md"]);
+  });
+
+  test("remove a link of an earlier Ferry to the copy of AGENTS.md when the checkout has no file of its own", () => {
+    const checkout = makeCheckout(["tdd"], ["AGENTS.md"]);
+    const home = makeRoot("home");
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    symlinkSync(join(checkout, "AGENTS.md"), join(home, ".claude", "CLAUDE.md"));
+    // A file of the user stays.
+    write(join(home, ".codex", "AGENTS.md"), "own codex rules");
+
+    const plan = apply({ checkout, targetHome: home, harnesses: BUILTIN_HARNESSES });
+
+    expect(plan.actions).toContainEqual({
+      kind: "delete-managed-link",
+      harness: "Claude",
+      path: join(home, ".claude", "CLAUDE.md"),
+      expectedTarget: join(checkout, "AGENTS.md"),
+    });
+    expect(existsSync(join(home, ".claude", "CLAUDE.md"))).toBe(false);
+    expect(realpathSync(join(home, "AGENTS.md"))).toBe(join(checkout, "AGENTS.md"));
+    expect(readFileSync(join(home, ".codex", "AGENTS.md"), "utf8")).toBe("own codex rules");
+  });
+
+  test("move a link of an earlier Ferry to the copy of the file when the checkout has it", () => {
+    const checkout = makeCheckout(["tdd"]);
+    const home = makeRoot("home");
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    symlinkSync(join(checkout, "AGENTS.md"), join(home, ".claude", "CLAUDE.md"));
+
+    apply({ checkout, targetHome: home, harnesses: BUILTIN_HARNESSES });
+
+    expect(readFileSync(join(home, ".claude", "CLAUDE.md"), "utf8")).toBe("instructions of .claude/CLAUDE.md");
   });
 });

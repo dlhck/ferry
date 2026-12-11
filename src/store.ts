@@ -2,8 +2,8 @@
  * Store owns the private snapshot checkout and its tracked layout.
  *
  * Git execution sits behind GitRunner. Callers provide a Seed, not paths to
- * stage, so only skills, extra roots, carried settings keys, AGENTS.md, and
- * ferry.json enter snapshot commits.
+ * stage, so only skills, extra roots, carried settings keys, instruction
+ * files, and ferry.json enter snapshot commits.
  */
 
 import { createHash } from "node:crypto";
@@ -16,14 +16,16 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { Seed, SeedFile } from "./manifest.ts";
+import { instructionStorePath, type Seed, type SeedFile } from "./manifest.ts";
 import type { HarnessDescriptor } from "./registry/types.ts";
 
 const STORE_DIRECTORY = ".ferry/store";
 const DEFAULT_COMMIT_MESSAGE = "chore: update ferry snapshot";
 const METADATA_FILE = "ferry.json";
+/** The shared instruction file. A publish writes it only when the home has it. */
+const SHARED_INSTRUCTIONS = "AGENTS.md";
 /** The paths that a publish writes. */
-const PUBLISHED = ["skills", "roots", "settings", "AGENTS.md", METADATA_FILE];
+const PUBLISHED = ["skills", "roots", "settings", "instructions", SHARED_INSTRUCTIONS, METADATA_FILE];
 /** Version 2 records a harness descriptor. Version 1 recorded a bare id. */
 const SCHEMA_VERSION = 2;
 
@@ -169,9 +171,12 @@ export class Store {
     const identity = await this.readIdentity();
     writeSeed(this.path, seed, this.metadata);
 
+    // Git refuses a path that is neither on disk nor in the index, so a missing shared file is removed from the index.
+    const shared = existsSync(join(this.path, SHARED_INSTRUCTIONS));
+    if (!shared) await checked(this.git, ["rm", "-q", "--cached", "--ignore-unmatch", "--", SHARED_INSTRUCTIONS], this.path);
     await checked(
       this.git,
-      ["add", "-A", "--", ...PUBLISHED],
+      ["add", "-A", "--", ...PUBLISHED.filter((path) => shared || path !== SHARED_INSTRUCTIONS)],
       this.path,
     );
     const diff = await this.git.run({ args: ["diff", "--cached", "--quiet", "--"], cwd: this.path });
@@ -533,7 +538,15 @@ function writeSeed(root: string, seed: Seed, metadata: string): void {
   mkdirSync(settings, { recursive: true });
   for (const entry of seed.settings) writeFileSync(join(settings, `${entry.harness}.json`), entry.bytes);
 
-  writeFileSync(join(root, "AGENTS.md"), seed.instructions?.bytes ?? new Uint8Array());
+  const instructions = join(root, "instructions");
+  rmSync(instructions, { recursive: true, force: true });
+  mkdirSync(instructions, { recursive: true });
+  rmSync(join(root, SHARED_INSTRUCTIONS), { force: true });
+  for (const file of seed.instructions) {
+    const target = join(root, instructionStorePath(file.path));
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, file.bytes);
+  }
   writeFileSync(join(root, METADATA_FILE), metadata);
 }
 
@@ -561,7 +574,7 @@ function blobId(bytes: Uint8Array): string {
 
 function seedFiles(seed: Seed, metadata: string): Map<string, Uint8Array> {
   const files = new Map<string, Uint8Array>();
-  files.set("AGENTS.md", seed.instructions?.bytes ?? new Uint8Array());
+  for (const file of seed.instructions) files.set(instructionStorePath(file.path), file.bytes);
   files.set(METADATA_FILE, Buffer.from(metadata));
   for (const skill of seed.skills) {
     for (const file of skill.files) files.set(`skills/${skill.name}/${file.path}`, file.bytes);

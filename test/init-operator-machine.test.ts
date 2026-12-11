@@ -134,7 +134,10 @@ describe("init on an operator-shaped machine", () => {
     expect(realpathSync(join(home, "AGENTS.md"))).toBe(join(store, "AGENTS.md"));
     expect(realpathSync(join(home, ".claude/CLAUDE.md"))).toBe(join(store, "AGENTS.md"));
     expect(realpathSync(join(home, ".codex/AGENTS.md"))).toBe(join(store, "AGENTS.md"));
-    expect(realpathSync(join(home, ".pi/agent/AGENTS.md"))).toBe(join(store, "AGENTS.md"));
+    // Pi has its own file, so it links to its own copy. The Claude and Codex links to ~/AGENTS.md stay as they are.
+    expect(realpathSync(join(home, ".pi/agent/AGENTS.md"))).toBe(join(store, "instructions/.pi/agent/AGENTS.md"));
+    expect(readFileSync(join(home, ".pi/agent/AGENTS.md"), "utf8")).toBe("Pi-only instructions.\n");
+    expect(readlinkSync(join(home, ".claude/CLAUDE.md"))).toBe("../AGENTS.md");
     expect(readFileSync(backupInStore(home, "agents", "AGENTS.md"), "utf8")).toBe(
       "Keep the laptop the source of truth.\n",
     );

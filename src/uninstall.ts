@@ -18,8 +18,9 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import type { ApplyPlan } from "./apply.ts";
-import { BOX_DIRECTORY, BOX_INSTRUCTIONS } from "./box-identity.ts";
+import { BOX_DIRECTORY, BOX_INSTRUCTIONS, boxInstructionsPath } from "./box-identity.ts";
 import { configPath } from "./config.ts";
+import { instructionStorePath } from "./manifest.ts";
 import { ownsSkills, type HarnessDescriptor } from "./registry/types.ts";
 
 const STATE_RELATIVE_PATH = ".ferry/uninstall.json";
@@ -68,6 +69,8 @@ export type CaptureInitStateInput = {
   readonly skillNames: readonly string[];
   /** The extra roots of the seed, relative to the home. */
   readonly rootPaths: readonly string[];
+  /** The instruction files of the seed, relative to the home. */
+  readonly instructionFiles: readonly string[];
 };
 
 export type UninstallInput = {
@@ -97,7 +100,7 @@ export function captureInitState(input: CaptureInitStateInput): PendingState | n
   const home = resolve(input.home);
   if (existsSync(statePath(home))) return null;
 
-  const managed = managedPaths(home, input.harnesses, input.skillNames, input.rootPaths);
+  const managed = managedPaths(home, input.harnesses, input.skillNames, input.rootPaths, input.instructionFiles);
   const absentDirectories = new Set<string>();
   for (const entry of managed) {
     for (let directory = dirname(entry.path); directory !== home; directory = dirname(directory)) {
@@ -228,18 +231,17 @@ function managedPaths(
   harnesses: readonly HarnessDescriptor[],
   skillNames: readonly string[],
   rootPaths: readonly string[],
+  instructionFiles: readonly string[],
 ): { readonly path: string; readonly target: string }[] {
   const checkout = join(home, STORE_RELATIVE_PATH);
   const paths = new Map<string, string>();
   for (const root of rootPaths) paths.set(join(home, root), join(checkout, "roots", root));
+  for (const file of instructionFiles) paths.set(join(home, file), join(checkout, instructionStorePath(file)));
   for (const harness of harnesses) {
     if (ownsSkills(harness) && harness.skillRoot) {
       for (const name of skillNames) {
         paths.set(join(home, harness.skillRoot, name), join(checkout, "skills", name));
       }
-    }
-    if (harness.instructionFile) {
-      paths.set(join(home, harness.instructionFile), join(checkout, "AGENTS.md"));
     }
   }
   return [...paths].map(([path, target]) => ({ path, target }));
@@ -271,8 +273,13 @@ function discoverManagedLinks(
   for (const harness of harnesses) {
     if (harness.instructionFile) {
       const path = join(home, harness.instructionFile);
-      // On a box, the instruction files link to the generated box file.
-      for (const target of [join(checkout, "AGENTS.md"), join(home, BOX_INSTRUCTIONS)]) {
+      // On a box, the instruction files link to their generated box files. Earlier Ferry versions linked each one to the file of ~/AGENTS.md.
+      for (const target of [
+        join(checkout, instructionStorePath(harness.instructionFile)),
+        join(home, boxInstructionsPath(harness.instructionFile)),
+        join(checkout, "AGENTS.md"),
+        join(home, BOX_INSTRUCTIONS),
+      ]) {
         if (isExpectedLink(path, target)) links.set(path, target);
       }
     }

@@ -20,7 +20,8 @@ export type InspectedEntry = {
 
 export type TargetInspection = {
   readonly skillNames: readonly string[];
-  readonly instructionExists: boolean;
+  /** The instruction sources that are files in the store checkout. */
+  readonly instructionSources: ReadonlySet<string>;
   /** The extra root sources that are directories in the store checkout. */
   readonly rootSources: ReadonlySet<string>;
   readonly paths: ReadonlyMap<string, InspectedPath>;
@@ -29,7 +30,8 @@ export type TargetInspection = {
 
 export type TargetInspectionRequest = {
   readonly storeSkills: string;
-  readonly instructions: string;
+  /** The store paths of the instruction files that Apply can link. */
+  readonly instructionSources: readonly string[];
   readonly targetRoots: readonly {
     readonly root: string;
     readonly backupDirectory: string;
@@ -157,6 +159,11 @@ case "$mode" in
       printf 'X\t%s\n' "$(printf '%s' "$exists_path" | hex)"
     done
     ;;
+  file)
+    for file_path do
+      printf 'I\t%s\n' "$(printf '%s' "$file_path" | hex)"
+    done
+    ;;
   direct)
     while [ "$#" -gt 0 ]; do
       direct_path=$1
@@ -176,15 +183,9 @@ const INSPECTION_SCRIPT = String.raw`
 set -f
 worker=$1
 store_skills=$2
-instructions=$3
-root_count=$4
-shift 4
+root_count=$3
+shift 3
 find "$store_skills"/. ! -name . -prune -type d -exec sh -c "$worker" sh source {} + || exit 1
-if [ -e "$instructions" ]; then
-  printf 'I\t1\n'
-else
-  printf 'I\t0\n'
-fi
 root_index=0
 while [ "$root_index" -lt "$root_count" ]; do
   target_root=$1
@@ -206,6 +207,15 @@ while [ "$source_count" -gt 0 ]; do
   fi
   shift
   source_count=$((source_count - 1))
+done
+instruction_count=$1
+shift
+while [ "$instruction_count" -gt 0 ]; do
+  if [ -f "$1" ]; then
+    sh -c "$worker" sh file "$1" || exit 1
+  fi
+  shift
+  instruction_count=$((instruction_count - 1))
 done
 direct_count=$1
 shift
@@ -262,11 +272,12 @@ function inspectionCommand(request: TargetInspectionRequest): string {
   const arguments_ = [
     INSPECTION_WORKER,
     request.storeSkills,
-    request.instructions,
     String(request.targetRoots.length),
     ...request.targetRoots.flatMap((root) => [root.root, root.backupDirectory]),
     String(request.rootTargets.length),
     ...request.rootTargets.map((target) => target.source),
+    String(request.instructionSources.length),
+    ...request.instructionSources,
     String(request.instructionTargets.length + request.rootTargets.length),
     ...[...request.instructionTargets, ...request.rootTargets].flatMap((target) => [
       target.path,
@@ -305,7 +316,7 @@ function quoteShell(value: string): string {
 
 function parseInspection(stdout: string): TargetInspection {
   const skillNames: string[] = [];
-  let instructionExists = false;
+  const instructionSources = new Set<string>();
   const rootSources = new Set<string>();
   const paths = new Map<string, InspectedPath>();
   const roots = new Map<string, InspectedEntry[]>();
@@ -318,7 +329,7 @@ function parseInspection(stdout: string): TargetInspection {
         skillNames.push(fromHex(required(fields[1])));
         break;
       case "I":
-        instructionExists = fields[1] === "1";
+        instructionSources.add(fromHex(required(fields[1])));
         break;
       case "X":
         rootSources.add(fromHex(required(fields[1])));
@@ -346,7 +357,7 @@ function parseInspection(stdout: string): TargetInspection {
 
   skillNames.sort(compare);
   for (const entries of roots.values()) entries.sort((a, b) => compare(a.name, b.name));
-  return { skillNames, instructionExists, rootSources, paths, roots };
+  return { skillNames, instructionSources, rootSources, paths, roots };
 }
 
 function parsePath(path: string, kind: string, linkHex: string): InspectedPath {

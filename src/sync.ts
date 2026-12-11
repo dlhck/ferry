@@ -9,7 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { apply as applyStore, type ApplyPlan, type RemoteApplyInput } from "./apply.ts";
 import {
   BOX_IDENTITY,
-  BOX_INSTRUCTIONS,
+  BOX_DIRECTORY,
   boxInstructionsInput,
   readBoxInstructions,
   recordManagedPathsCommand,
@@ -584,24 +584,30 @@ async function applyOnBox(context: {
     writeLine(`Discarded box change: ${posix.join(required(plan.remoteCheckout), path)}`);
   }
 
-  // The instruction links of the box point at the generated file, so it must be there before Apply.
+  // The instruction links of the box point at the generated files, so they must be there before Apply.
   await boxStep("Writing the box instructions", async () => {
     // The per-box text goes on the standard input, so it is not in the command line on the box.
     const result = await link.run(
-      writeBoxFilesCommand(required(plan.remoteHome), required(plan.remoteCheckout), box.name, instructions !== null),
+      writeBoxFilesCommand(
+        required(plan.remoteHome),
+        required(plan.remoteCheckout),
+        box.name,
+        harnesses.flatMap((harness) => harness.instructionFile ?? []),
+        instructions !== null,
+      ),
       instructions ? { input: boxInstructionsInput(instructions.bytes) } : undefined,
     );
     if (!result.ok) {
       throw new SyncError(
         "apply-failure",
         "box",
-        `could not write ~/${BOX_INSTRUCTIONS} on ${plan.box}: ${result.error.origin}/${result.error.code}: ${result.error.message}`,
+        `could not write the instruction files in ~/${BOX_DIRECTORY} on ${plan.box}: ${result.error.origin}/${result.error.code}: ${result.error.message}`,
         { cause: linkFailure(result.error) },
       );
     }
   });
-  if (instructions && seed.instructions === null) {
-    warn(`Warning: Ferry did not apply ${instructions.path}, because this machine has no ~/AGENTS.md. The box gets no instruction file.`);
+  if (instructions && seed.instructions.length === 0) {
+    warn(`Warning: Ferry did not apply ${instructions.path}, because this machine has no instruction file. The box gets no instruction file.`);
   }
 
   let applyPlan: ApplyPlan;
@@ -1253,7 +1259,7 @@ function printPlan(plan: SyncPlan, gitAuth: GitAuth, writeLine: (line: string) =
       `Apply: ${remoteCheckout} -> ${remoteHome} (force: ${plan.force ? "yes" : "no"})`,
       ...(plan.boxInstructions === undefined
         ? []
-        : [`Box instructions: ${plan.boxInstructions} -> ${remoteHome}/${BOX_INSTRUCTIONS}, between the Ferry header and the shared AGENTS.md`]),
+        : [`Box instructions: ${plan.boxInstructions} -> each instruction file in ${remoteHome}/${BOX_DIRECTORY}, between the Ferry header and the instruction file`]),
       `Off harnesses: ${
         plan.offHarnesses.length === 0
           ? "none"

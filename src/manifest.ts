@@ -2,7 +2,7 @@
  * Manifest decides what leaves the operator machine.
  *
  * Callers hand it a source home and the harness registry and get back a seed
- * (skill bodies, extra root files, and the one instruction file) or a refusal
+ * (skill bodies, extra root files, and the instruction files) or a refusal
  * that names every clash and every forbidden hit. Callers pass harnesses, never
  * a path set: the union rule and the deny set live here, out of reach of any
  * registry entry.
@@ -15,8 +15,19 @@ import { join, posix, relative, sep } from "node:path";
 import { GATEWAY_URL_PREFIX } from "./mcp-gateway/url.ts";
 import { ownsSkills, type HarnessDescriptor } from "./registry/types.ts";
 
-/** The one instruction file of the seed, relative to the source home. */
+/** The shared instruction file, relative to the source home. */
 const INSTRUCTION_FILE = "AGENTS.md";
+/** The store copy of the shared instruction file, relative to the source home. */
+const STORE_INSTRUCTIONS = ".ferry/store/AGENTS.md";
+
+/**
+ * The path of an instruction file in the store checkout. `~/AGENTS.md` stays
+ * at the top, where the links of earlier Ferry versions point. Each other
+ * file is below `instructions/`, at its path relative to the home.
+ */
+export function instructionStorePath(file: string): string {
+  return file === INSTRUCTION_FILE ? INSTRUCTION_FILE : `instructions/${file}`;
+}
 /** The skills of the local store checkout, relative to the source home. */
 const STORE_SKILLS = ".ferry/store/skills";
 
@@ -417,7 +428,8 @@ export type SeedFile = { readonly path: string; readonly bytes: Uint8Array; read
 
 export type SeedSkill = { readonly name: string; readonly files: readonly SeedFile[] };
 
-export type Instructions = { readonly bytes: Uint8Array };
+/** One instruction file of a harness. `path` is relative to the home, such as `.claude/CLAUDE.md`. */
+export type Instructions = { readonly path: string; readonly bytes: Uint8Array };
 
 /** One extra root, such as `.claude/agents`. `path` is relative to the home. */
 export type SeedRoot = { readonly path: string; readonly files: readonly SeedFile[] };
@@ -497,7 +509,8 @@ export type Leftover = Note & { readonly path: string };
 export type Seed = {
   readonly ok: true;
   readonly skills: readonly SeedSkill[];
-  readonly instructions: Instructions | null;
+  /** The instruction files that exist in the home, each one time. */
+  readonly instructions: readonly Instructions[];
   /** The extra roots of the harnesses that exist in the home, empty ones too. */
   readonly roots: readonly SeedRoot[];
   /** The carried settings keys of each harness whose settings file exists. */
@@ -532,8 +545,8 @@ export type Refusal = {
 /**
  * Read the seed for `home`.
  *
- * Only the skill roots and extra roots of `harnesses` and the home instruction
- * file are read. Project skill directories sit outside those roots, so they
+ * Only the skill roots, extra roots, and instruction files of `harnesses` are
+ * read. Project skill directories sit outside those roots, so they
  * are never seen.
  *
  * With `storeUpdates`, a skill is not a clash when exactly one directory is a
@@ -619,8 +632,8 @@ export function readSeed(
     else if (servers.length > 0) mcp.push({ harness: harness.id, servers });
   }
 
-  const instructions = readInstructions(home, leftovers);
-  if (instructions) forbidden.push(...contentHits(join(home, INSTRUCTION_FILE), instructions.bytes));
+  const instructions = readInstructions(home, harnesses, leftovers);
+  for (const file of instructions) forbidden.push(...contentHits(join(home, file.path), file.bytes));
 
   if (clashes.length > 0 || forbidden.length > 0) {
     return { ok: false, clashes, forbidden };
@@ -1674,19 +1687,44 @@ function hasKey(value: unknown, key: string): boolean {
   return Object.values(value).some((child) => hasKey(child, key));
 }
 
-function readInstructions(home: string, leftovers: Leftover[]): Instructions | null {
-  const path = join(home, INSTRUCTION_FILE);
-  let stat;
+/**
+ * Read each instruction file of `harnesses` that exists. A file other than
+ * `~/AGENTS.md` that resolves to `~/AGENTS.md` or to its store copy is a link,
+ * not a file of its own, so it is not read. Earlier Ferry versions made such
+ * links, and a box must not load the same text two times.
+ */
+function readInstructions(
+  home: string,
+  harnesses: readonly HarnessDescriptor[],
+  leftovers: Leftover[],
+): Instructions[] {
+  const files = [...new Set(harnesses.flatMap((harness) => harness.instructionFile ?? []))].sort(compare);
+  const shared = [realPath(join(home, INSTRUCTION_FILE)), realPath(join(home, STORE_INSTRUCTIONS))].filter((path) => path !== null);
+  const found: Instructions[] = [];
+  for (const file of files) {
+    const path = join(home, file);
+    let stat;
+    try {
+      stat = statSync(path);
+    } catch {
+      continue;
+    }
+    if (!stat.isFile()) {
+      leftovers.push(note(path, NOTES["not-a-file"]));
+      continue;
+    }
+    if (file !== INSTRUCTION_FILE && shared.includes(realPath(path) ?? "")) continue;
+    found.push({ path: file, bytes: readFileSync(path) });
+  }
+  return found;
+}
+
+function realPath(path: string): string | null {
   try {
-    stat = statSync(path);
+    return realpathSync(path);
   } catch {
     return null;
   }
-  if (!stat.isFile()) {
-    leftovers.push(note(path, NOTES["not-a-file"]));
-    return null;
-  }
-  return { bytes: readFileSync(path) };
 }
 
 function note(path: string, of: Note): Note & { readonly path: string } {
@@ -1702,7 +1740,7 @@ function contentKey(files: readonly SeedFile[]): string {
 
 function identify(
   skills: readonly SeedSkill[],
-  instructions: Instructions | null,
+  instructions: readonly Instructions[],
   roots: readonly SeedRoot[],
   settings: readonly SeedSettings[],
   mcp: readonly SeedMcp[],
@@ -1720,7 +1758,7 @@ function identify(
   for (const entry of mcp) {
     if (entry.servers.length > 0) hash.update(`mcp:${entry.harness}:${JSON.stringify(entry.servers)}\n`);
   }
-  hash.update(`instructions:${instructions ? digest(instructions.bytes) : "none"}\n`);
+  for (const file of instructions) hash.update(`instructions:${file.path}:${digest(file.bytes)}\n`);
   return hash.digest("hex");
 }
 

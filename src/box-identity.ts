@@ -1,20 +1,26 @@
 /**
  * Tell agents on a box that they run on a Ferry box. On each sync, the box
- * gets `~/.ferry/box/AGENTS.md`: a short header, then the per-box instructions
- * of the operator machine, then the shared instructions byte for byte. One
- * blank line separates the parts. The harness instruction files on the box
- * link to it. The operator machine does not change. `ferry whoami` prints the
- * role of a machine.
+ * gets one generated file below `~/.ferry/box` for each instruction file of
+ * the snapshot: a short header, then the per-box instructions of the operator
+ * machine, then the instruction file byte for byte. One blank line separates
+ * the parts. The harness instruction file on the box links to its generated
+ * file. The operator machine does not change. `ferry whoami` prints the role
+ * of a machine.
  */
 
 import { existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { instructionStorePath } from "./manifest.ts";
 import { ownsSkills, type HarnessDescriptor } from "./registry/types.ts";
 
 /** The directory of the generated box files, relative to the home. Sync writes it on each run. */
 export const BOX_DIRECTORY = ".ferry/box";
-/** The generated instruction file of the box, relative to the home. */
-export const BOX_INSTRUCTIONS = `${BOX_DIRECTORY}/AGENTS.md`;
+/** The generated file of the instruction file `file` on the box, relative to the home. */
+export function boxInstructionsPath(file: string): string {
+  return `${BOX_DIRECTORY}/${instructionStorePath(file)}`;
+}
+/** The generated file of `~/AGENTS.md`. Earlier Ferry versions linked each instruction file to it. */
+export const BOX_INSTRUCTIONS = boxInstructionsPath("AGENTS.md");
 /**
  * The box name, whether the generated file has per-box instructions, and the
  * managed paths of the last Apply, as `{ "name": "<box>", "boxInstructions":
@@ -80,28 +86,40 @@ export function boxInstructionsHeader(box: string): string {
 }
 
 /**
- * The box command that writes the generated instruction file from the checkout,
- * then the identity file. With `perBox`, the command reads the per-box part of
- * `boxInstructionsInput` from its standard input and puts it between the header
- * and the shared instructions. Without a checkout AGENTS.md, it removes the
- * generated file. The identity file has no managed paths until Apply ends, so
- * a failed Apply does not keep the list of an earlier sync.
+ * The box command that writes the generated file of each instruction file in
+ * `files` from the checkout, then the identity file. With `perBox`, the
+ * command reads the per-box part of `boxInstructionsInput` from its standard
+ * input and puts it between the header and each instruction file. It removes
+ * the generated file of an instruction file that the checkout does not have.
+ * The identity file has no managed paths until Apply ends, so a failed Apply
+ * does not keep the list of an earlier sync.
  */
-export function writeBoxFilesCommand(remoteHome: string, checkout: string, box: string, perBox = false): string {
+export function writeBoxFilesCommand(
+  remoteHome: string,
+  checkout: string,
+  box: string,
+  files: readonly string[],
+  perBox = false,
+): string {
   const directory = quoteShell(`${remoteHome}/${BOX_DIRECTORY}`);
-  const source = quoteShell(`${checkout}/AGENTS.md`);
-  return [
-    "set -e",
-    `ferry_dir=${directory}`,
-    'mkdir -p "$ferry_dir"',
-    `if [ -f ${source} ]; then`,
-    `  { printf '%s\\n\\n' ${quoteShell(boxInstructionsHeader(box))};${perBox ? " cat;" : ""} cat ${source}; } > "$ferry_dir/AGENTS.md.tmp"`,
-    '  mv -f "$ferry_dir/AGENTS.md.tmp" "$ferry_dir/AGENTS.md"',
-    "else",
-    '  rm -f "$ferry_dir/AGENTS.md"',
-    "fi",
-    ...writeIdentityLines({ name: box }, perBox),
-  ].join("\n");
+  const lines = ["set -e", `ferry_dir=${directory}`, 'mkdir -p "$ferry_dir"'];
+  // The standard input can be read one time, so the per-box part goes into a file first.
+  if (perBox) lines.push('cat > "$ferry_dir/box-part.tmp"');
+  for (const file of [...new Set(files)]) {
+    const source = quoteShell(`${checkout}/${instructionStorePath(file)}`);
+    const target = quoteShell(`${remoteHome}/${boxInstructionsPath(file)}`);
+    lines.push(
+      `if [ -f ${source} ]; then`,
+      `  mkdir -p "$(dirname ${target})"`,
+      `  { printf '%s\\n\\n' ${quoteShell(boxInstructionsHeader(box))};${perBox ? ' cat "$ferry_dir/box-part.tmp";' : ""} cat ${source}; } > ${target}.tmp`,
+      `  mv -f ${target}.tmp ${target}`,
+      "else",
+      `  rm -f ${target}`,
+      "fi",
+    );
+  }
+  if (perBox) lines.push('rm -f "$ferry_dir/box-part.tmp"');
+  return [...lines, ...writeIdentityLines({ name: box }, perBox)].join("\n");
 }
 
 /**
@@ -117,13 +135,13 @@ export function recordManagedPathsCommand(remoteHome: string, box: string, perBo
   ].join("\n");
 }
 
-/** Replace the identity file in one step. A box without the generated file has no per-box instructions. `name` is a valid box name. */
+/** Replace the identity file in one step. A box without a generated file has no per-box instructions. `name` is a valid box name. */
 function writeIdentityLines(fields: { readonly name: string; readonly managedPaths?: ManagedPaths }, perBox: boolean): string[] {
   const identity = (boxInstructions: boolean) =>
     quoteShell(JSON.stringify({ name: fields.name, boxInstructions, managedPaths: fields.managedPaths }));
   return [
     perBox
-      ? `if [ -f "$ferry_dir/AGENTS.md" ]; then identity=${identity(true)}; else identity=${identity(false)}; fi`
+      ? `if [ -n "$(find "$ferry_dir" -type f -name '*.md' -print -quit)" ]; then identity=${identity(true)}; else identity=${identity(false)}; fi`
       : `identity=${identity(false)}`,
     `printf '%s\\n' "$identity" > "$ferry_dir/identity.json.tmp"`,
     'mv -f "$ferry_dir/identity.json.tmp" "$ferry_dir/identity.json"',
@@ -135,14 +153,14 @@ export type WhoamiReport = {
   /** The name of this box, or null on the operator machine or before the first sync. */
   readonly box: string | null;
   /**
-   * The generated instruction file of a box and its parts, in order. `path` is
-   * the file of the part on the operator machine, or null for the header. Null
-   * on the operator machine and on a box without the generated file.
+   * The generated instruction files of a box, each with its parts in order.
+   * `path` is the file of the part on the operator machine, or null for the
+   * header. Empty on the operator machine and on a box without generated files.
    */
-  readonly instructions: {
+  readonly instructions: readonly {
     readonly file: string;
     readonly sources: readonly { readonly part: "header" | "box" | "shared"; readonly path: string | null }[];
-  } | null;
+  }[];
   /**
    * The paths that Ferry manages on this machine, each with `~/`. On a box,
    * they are the paths of the last sync, so an off harness has none.
@@ -179,18 +197,20 @@ export function whoami(input: {
     role: input.boxMode ? "box" : "operator",
     box: identity?.name ?? null,
     instructions:
-      identity !== null && existsSync(`${input.home}/${BOX_INSTRUCTIONS}`)
-        ? {
-            file: `~/${BOX_INSTRUCTIONS}`,
-            sources: [
-              { part: "header", path: null },
-              ...(identity.boxInstructions && identity.name !== null
-                ? [{ part: "box" as const, path: `~/${boxInstructionsSource(identity.name)}` }]
-                : []),
-              { part: "shared", path: "~/AGENTS.md" },
-            ],
-          }
-        : null,
+      identity === null
+        ? []
+        : unique(input.harnesses.map((harness) => harness.instructionFile))
+            .filter((file) => existsSync(`${input.home}/${boxInstructionsPath(file)}`))
+            .map((file) => ({
+              file: `~/${boxInstructionsPath(file)}`,
+              sources: [
+                { part: "header", path: null },
+                ...(identity.boxInstructions && identity.name !== null
+                  ? [{ part: "box" as const, path: `~/${boxInstructionsSource(identity.name)}` }]
+                  : []),
+                { part: "shared", path: `~/${file}` },
+              ],
+            })),
     managedPaths: {
       instructionFiles: inHome(managed.instructionFiles),
       skillRoots: inHome(managed.skillRoots),
@@ -202,14 +222,14 @@ export function whoami(input: {
 /**
  * The managed paths of a box that an earlier Ferry synced. Its identity file
  * has no list, and the box has no operator config. So keep each path of the
- * builtin harnesses that is a link to the generated instruction file or into
+ * builtin harnesses that is a link to a generated instruction file or into
  * the checkout, and each skill root that holds such a link.
  */
 function linkedPaths(home: string, paths: ManagedPaths): ManagedPaths {
   const linked = (path: string) => {
     try {
       const target = resolve(dirname(join(home, path)), readlinkSync(join(home, path)));
-      return target === join(home, BOX_INSTRUCTIONS) || target.startsWith(`${join(home, CHECKOUT)}/`);
+      return target.startsWith(`${join(home, BOX_DIRECTORY)}/`) || target.startsWith(`${join(home, CHECKOUT)}/`);
     } catch {
       return false;
     }
@@ -248,14 +268,12 @@ export function whoamiLines(report: WhoamiReport): string[] {
   ];
   return [
     ...lines,
-    ...(report.instructions
-      ? [
-          `Ferry writes ${report.instructions.file} on each sync. Do not edit it. It has these parts, in this order:`,
-          ...report.instructions.sources.map((source) =>
-            source.path === null ? "  The Ferry header" : `  ${source.path} on the operator machine`,
-          ),
-        ]
-      : []),
+    ...report.instructions.flatMap((instructions) => [
+      `Ferry writes ${instructions.file} on each sync. Do not edit it. It has these parts, in this order:`,
+      ...instructions.sources.map((source) =>
+        source.path === null ? "  The Ferry header" : `  ${source.path} on the operator machine`,
+      ),
+    ]),
     ...(paths.length > 0 ? ["Managed paths:", ...paths] : ["Managed paths: none"]),
   ];
 }

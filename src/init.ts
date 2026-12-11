@@ -25,7 +25,7 @@ import {
   type LinkResult,
   type RunOptions,
 } from "./link.ts";
-import { readSeed as readManifest, type Leftover, type Seed } from "./manifest.ts";
+import { instructionStorePath, readSeed as readManifest, type Leftover, type Seed } from "./manifest.ts";
 import { denyRuleCause, linkFailure } from "./errors.ts";
 import { noProgress, step, type Progress } from "./progress.ts";
 import { ownsSkills, type HarnessDescriptor } from "./registry/types.ts";
@@ -108,7 +108,8 @@ export type InitPlan = {
   readonly localCheckout: string;
   readonly configPath: string;
   readonly skills: readonly string[];
-  readonly instructions: boolean;
+  /** The instruction files that init publishes, relative to the home. */
+  readonly instructions: readonly string[];
   readonly links: readonly InitManagedLink[];
 };
 
@@ -237,6 +238,7 @@ export async function runInit(
       ? skillNames
       : [...skillNames, skillName],
     rootPaths: seed.roots.map((root) => root.path),
+    instructionFiles: seed.instructions.map((instructions) => instructions.path),
   });
 
   const skill = (dependencies.installSkill ?? installBundledSkill)({
@@ -438,11 +440,12 @@ function makeInitPlan(
         });
       }
     }
-    if (seed.instructions && harness.instructionFile) {
+    const file = harness.instructionFile;
+    if (file && seed.instructions.some((instructions) => instructions.path === file)) {
       links.push({
         harness: harness.name,
-        path: join(home, harness.instructionFile),
-        target: join(localCheckout, "AGENTS.md"),
+        path: join(home, file),
+        target: join(localCheckout, instructionStorePath(file)),
       });
     }
   }
@@ -465,7 +468,7 @@ function makeInitPlan(
     localCheckout,
     configPath: configPath(home),
     skills: seed.skills.map((skill) => skill.name),
-    instructions: seed.instructions !== null,
+    instructions: seed.instructions.map((instructions) => instructions.path),
     links,
   };
 }
