@@ -501,7 +501,7 @@ describe("ferry status command", () => {
     await status(json, true);
 
     const warning =
-      'Box sudo: PASSWORD REQUIRED\n  WARNING: [update] watch = true and the gh policy is "latest", but the watch cannot update gh because sudo on the box asks for a password. See the sudoers rule in the README.';
+      'Box sudo: PASSWORD REQUIRED\n  WARNING: [update] watch = true and the gh policy is "latest", but the watch cannot update gh because sudo on the box asks for a password. See the sudoers rule in ferry update --help.';
     expect(watchOn.output[0]).toContain(warning);
     expect(watchOff.output[0]).toContain("Box sudo: PASSWORD REQUIRED");
     expect(watchOff.output[0]).not.toContain("WARNING");

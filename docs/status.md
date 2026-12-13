@@ -245,6 +245,14 @@ The `Notification` hook takes a permission prompt and a question from an MCP ser
 
 `id` is unique for each box. `at` is the time on the box, and `receivedAt` is the time on the operator machine. When the file is not there, the read is the first read of the box. Then Ferry writes the file with no events, and puts the IDs of the events on the box in `seen`. These events are older than the follow, so Ferry never shows them. The app sends one notification for each `id` that it did not read before, when `receivedAt` is after the start of the app. With Notifications off in the menu, the app sends none.
 
+## Agents and tokens on a box
+
+`ferry ps` lists the agent processes on each box, or on the boxes of `--box`: the harness, the pid, the start time, the memory and CPU of the process with its child processes, and the project directory.
+
+`ferry usage` shows the tokens of the agents on each box for each harness and project. `--since <date>` counts from that UTC day on. The Ferry on the box counts, and only the harness ids, project paths, days, and numbers leave the box. A deleted session is not counted. A harness without token counts, such as Cursor Agent, shows as not available. An offline box, or a box without the Ferry of a release, gets one line with the reason.
+
+Both commands take `--json`.
+
 ## Linux
 
 The menu bar app runs only on macOS. On Linux, a waybar custom module can show the same state from `~/.ferry/status.json`. See [Linux status bar](linux-status-bar.md).

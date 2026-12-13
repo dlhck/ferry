@@ -76,7 +76,7 @@ On a terminal, Ferry also asks to update when a newer release is there. It check
 
 Add `--json` to any command. Then stdout has only JSON, and Ferry asks nothing. `ferry --help` describes the output.
 
-The Ferry agent skill tells agents how to work with Ferry on both machines, for example not to edit a Ferry-managed file on the box. `ferry init` writes it to `~/.agents/skills/ferry`, and the snapshot carries it to the boxes. `ferry self-update` writes the skill of the new version. `ferry init --no-skill` does not install it.
+The Ferry agent skill tells agents how to work with Ferry on both machines, for example not to edit a Ferry-managed file on the box. `ferry init` writes it to `~/.agents/skills/ferry`, and the snapshot carries it to the boxes. `ferry self-update` writes the skill of the new version. If the skill folder has local changes, or another tool wrote it, Ferry does not change it and prints a note. To get the bundled skill again, remove the folder and run `ferry self-update` or `ferry init`. `ferry init --no-skill` does not install it. Ferry records that choice in `~/.ferry/skill.json`, and `ferry self-update` then skips the skill too. Run `ferry init` without the flag to turn the skill on again.
 
 ## Remove Ferry
 
