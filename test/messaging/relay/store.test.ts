@@ -4,6 +4,7 @@ import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BACKUPS_KEPT, backupDir, backupStore, latestBackup, restoreStore } from "../../../src/messaging/relay/backup.ts";
 import { SCHEMA_VERSION } from "../../../src/messaging/relay/migrate.ts";
+import schemaV1 from "../../../src/messaging/relay/schema.sql" with { type: "text" };
 import { acquireRelayLock, openStore } from "../../../src/messaging/relay/store.ts";
 import { FakeClock, pair, tempDir, world } from "./helpers.ts";
 
@@ -26,12 +27,28 @@ describe("store", () => {
     }
   });
 
+  test("migration backs up a version 1 store and keeps existing owners open to questions", () => {
+    const path = join(tempDir(), "relay.db");
+    const db = new Database(path, { create: true });
+    db.run(schemaV1);
+    db.run("INSERT INTO owners VALUES ('one', 1, 'alice', 'now', 'now')");
+    db.run("PRAGMA user_version = 1");
+    db.close();
+    const store = openStore(path, new FakeClock());
+    try {
+      expect(latestBackup(path)).not.toBeNull();
+      expect(store.db.query("SELECT questions FROM owners WHERE id = 'one'").get()).toEqual({ questions: "allow" });
+    } finally {
+      store.close();
+    }
+  });
+
   test("a store with a newer schema is refused", () => {
     const path = join(tempDir(), "relay.db");
     const db = new Database(path, { create: true });
     db.run(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
     db.close();
-    expect(() => openStore(path, new FakeClock())).toThrow(/schema version 2/);
+    expect(() => openStore(path, new FakeClock())).toThrow(`schema version ${SCHEMA_VERSION + 1}`);
   });
 
   test("the relay lock admits one holder at a time", () => {

@@ -2214,6 +2214,13 @@ the worker on the box.`);
     .description("List the live sessions in the project of the current directory")
     .action(() => view(async (call, project) => call("GET", `/v1/projects/${(await project()).id}/sessions`, { state: "live" }))());
   messagingGroup
+    .command("questions [mode]")
+    .description("Show or change incoming teammate questions on all your devices on this relay. block declines unacknowledged questions. allow accepts new ones.")
+    .action((mode?: string) => {
+      if (mode !== undefined && mode !== "allow" && mode !== "block") throw new FerryError("usage", "Use allow or block.");
+      return view((call) => mode === undefined ? call("GET", "/v1/me/questions") : call("POST", "/v1/me/questions", {}, { mode }))();
+    });
+  messagingGroup
     .command("devices")
     .description("List the devices of your owner")
     .action(() => view(async (call) => call("GET", "/v1/devices"))());

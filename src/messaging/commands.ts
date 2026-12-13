@@ -22,6 +22,7 @@ import { readClientConfig, readCredential, writeClientConfig } from "./client/cr
 import { RelayClient, RelayError } from "./client/relay-client.ts";
 import type { GitHubAppResult } from "./github/manifest.ts";
 import { callWorker } from "./hook.ts";
+import { newId } from "./ids.ts";
 import type { StoreCounts } from "./relay/store.ts";
 import { MESSAGING_SERVICE, RELAY_DIR, RELAY_SERVICE, type MessagingStatus } from "./setup.ts";
 import type { WorkerStatus } from "./worker/worker.ts";
@@ -141,7 +142,11 @@ export async function relayView(read: (call: RelayCall, project: () => Promise<{
   const client = openRelayClient(home);
   const call: RelayCall = async (method, path, query = {}, body) => {
     const search = new URLSearchParams(query).toString();
-    const answer = await client.request({ method, path: search === "" ? path : `${path}?${search}`, ...(body === undefined ? {} : { body }) });
+    const answer = await client.request({
+      method,
+      path: search === "" ? path : `${path}?${search}`,
+      ...(method === "POST" ? { body, idempotencyKey: newId("idempotencyKey") } : {}),
+    });
     if (answer.status >= 200 && answer.status < 300) return answer.body;
     throw relayRefusal(answer.status, answer.body);
   };

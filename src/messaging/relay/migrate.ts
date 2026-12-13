@@ -11,7 +11,10 @@ import { backupStore } from "./backup.ts";
 import schemaV1 from "./schema.sql" with { type: "text" };
 import type { Clock } from "./store.ts";
 
-const MIGRATIONS: readonly string[] = [schemaV1];
+const MIGRATIONS: readonly string[] = [
+  schemaV1,
+  "ALTER TABLE owners ADD COLUMN questions TEXT NOT NULL DEFAULT 'allow' CHECK (questions IN ('allow','block'))",
+];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

@@ -41,6 +41,8 @@ import {
   SessionRegister,
   SessionUpdate,
   errorBody,
+  object,
+  oneOf,
   validate,
   type EnrollPolled,
   type RelayEvent,
@@ -64,7 +66,7 @@ import {
 import { createConversation, join, leave, listConversations, listSessions } from "./conversations.ts";
 import { EVENTS_PER_POLL, LONG_POLL_MAX_MS, PAGE_LIMIT, RETENTION } from "./limits.ts";
 import { dispatch, maintainReceipts, pending, recordResult } from "./receipts.ts";
-import { ack, listRequests, requestAction, sendMessage } from "./requests.ts";
+import { ack, listRequests, questionMode, requestAction, sendMessage, setQuestionMode } from "./requests.ts";
 import { endSession, heartbeat, markStaleWorkers, ownSession, registerSession, retireMemberships, updateSession, type DeviceRow } from "./sessions.ts";
 import { RelayError, acquireRelayLock, emit, getMeta, iso, openStore, setMeta, type Clock, type Store } from "./store.ts";
 
@@ -239,6 +241,21 @@ export function createRelay(store: Store, options: RelayOptions): Relay {
           owner: ownerView(store, own.owner_id),
           device: { id: own.id, name: own.name, platform: own.platform, createdAt: own.created_at },
         });
+      },
+    },
+    {
+      method: "GET",
+      pattern: /^\/v1\/me\/questions$/,
+      auth: true,
+      handler: (call) => reply(200, { mode: questionMode(store, device(call).owner_id) }),
+    },
+    {
+      method: "POST",
+      pattern: /^\/v1\/me\/questions$/,
+      auth: true,
+      handler: (call) => {
+        const { mode } = parse(object({ mode: oneOf("allow", "block") }), call.body);
+        return { status: 200, apply: () => setQuestionMode(store, device(call).owner_id, mode) };
       },
     },
     { method: "POST", pattern: /^\/v1\/enroll\/start$/, auth: false, handler: (call) => enrollStart(parse(EnrollStart, call.body)) },
