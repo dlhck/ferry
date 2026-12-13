@@ -490,7 +490,7 @@ function boxSudo(box: BoxStatus): string[] {
     "Box sudo: PASSWORD REQUIRED",
     ...(watchUpdateBlocked
       ? [
-          "  WARNING: [update] watch = true and the gh policy is \"latest\", but the watch cannot update gh because sudo on the box asks for a password. See the sudoers rule in the README.",
+          "  WARNING: [update] watch = true and the gh policy is \"latest\", but the watch cannot update gh because sudo on the box asks for a password. See the sudoers rule in ferry update --help.",
         ]
       : []),
   ];
