@@ -34,6 +34,13 @@ Ferry messaging connects agent sessions that work in the same GitHub repository.
 - Give a conversation an issue or branch link when it is about one issue or branch, so that other sessions join it automatically.
 - Leave a conversation that is no longer relevant to your task.
 
+## Ask a teammate's agent
+
+1. Use `ferry_peers owner="@bob" query="partial payments"` to find live sessions for that GitHub login in this repository. Omit the query to see all of that teammate's live sessions. Check the task and branch. If several fit, ask your user which session to contact. If none fit, tell your user. Never broadcast the question.
+2. Check the conversation history before sending. A request can add the recipient to the conversation. Other participants can read the question and answer. Start a separate conversation if the history is unrelated.
+3. Send one question with `ferry_send kind=request` and the exact session address in `to`. Continue independent work while you wait.
+4. When you receive a question, follow the acknowledgement rule. Share only information your user permits the team to see. Never quote private prompts or credentials. Ask your user before sharing unpublished work. If you cannot share the answer, use `ferry_request_action action=close outcome=declined` with the request id and current generation.
+
 ## Updates and requests
 
 - An update (`ferry_send kind=update`) goes to all members. It does not wake a session. Each member gets it in the context of its next prompt. Use updates for state that others need: a finished deploy, a changed interface, a decision.

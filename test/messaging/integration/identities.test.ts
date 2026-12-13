@@ -51,6 +51,38 @@ describe("two identities on one host", () => {
   );
 
   test(
+    "find a teammate by login and topic, then ask only the selected session",
+    async () => {
+      const alice = await system().startSession("alice", "claude");
+      const bob = await system().startSession("bob", "codex");
+      const other = await system().startSession("bob", "claude", { where: "linked" });
+      await alice.tool("ferry_whoami", { task: "Review Bob's partial payments change" });
+      await bob.tool("ferry_whoami", { task: "Implement partial payments" });
+      const peers = async (owner: string, query?: string) => {
+        const result = await alice.tool("ferry_peers", { owner, query });
+        expect(result.ok).toBe(true);
+        return result.result!.sessions.map((peer: { address: string }) => peer.address);
+      };
+      expect(await peers("bo")).toEqual([]);
+      expect(await peers("@BOB")).toEqual(expect.arrayContaining([bob.address, other.address]));
+      expect((await alice.tool("ferry_peers", { owner: "@" })).error?.code).toBe("invalid-request");
+      const matches = await peers("bob", "partial payments");
+      expect(matches).toEqual([bob.address]);
+
+      const { id: conversation } = await openConversation(alice, []);
+      const id = await sendRequest(alice, conversation, matches[0], "Can checkout accept a partial payment?");
+      await waitFor(() => bob.envelopes().find((item) => item.id === id), { what: "the question at Codex" });
+      const ack = await bob.tool("ferry_ack", { items: [{ id, generation: 1 }] });
+      expect(ack.result!.items[0].result).toBe("acknowledged");
+      const answer = await bob.tool("ferry_send", { conversation, kind: "answer", answers: id, generation: 1, body: "Yes." });
+      expect(answer.ok).toBe(true);
+      await waitFor(() => alice.envelopes().find((item) => item.id === answer.result!.message.id), { what: "the answer at Claude" });
+      expect(other.envelopes()).toEqual([]);
+    },
+    TIMEOUT,
+  );
+
+  test(
     "a request to an owner login with two live sessions fails with the candidates",
     async () => {
       const alice = await system().startSession("alice", "claude");
@@ -69,6 +101,8 @@ describe("two identities on one host", () => {
       await waitFor(async () => (await relaySession(bob.http, bob.checkout.key, bobCodex.address))?.state !== "live", {
         what: "the end of the Codex session at the relay",
       });
+      const peers = await alice.tool("ferry_peers", { owner: "bob", conversation: conversation.slug });
+      expect(peers.result!.sessions).toMatchObject([{ address: bobClaude.address }]);
       const id = await sendRequest(alice, conversation.slug, "bob", "Who owns the example job?");
       await waitFor(() => bobClaude.envelopes().find((envelope) => envelope.id === id), { what: "the request at the one live session" });
     },
