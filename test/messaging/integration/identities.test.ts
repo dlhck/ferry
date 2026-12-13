@@ -8,7 +8,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { ALICE, BOB, type TestIdentity } from "../harness/homes.ts";
-import { openConversation, receiptsOf, relaySession, sendRequest, useSystem, waitFor } from "../harness/system.ts";
+import { enterApproval, leaveApproval, openConversation, receiptsOf, relaySession, sendRequest, useSystem, waitFor } from "../harness/system.ts";
 
 const TIMEOUT = 30_000;
 const CAROL: TestIdentity = { login: "carol", githubUserId: 1003, deviceName: "carol-box" };
@@ -46,6 +46,28 @@ describe("two identities on one host", () => {
       const project = await system().participant("carol").http.get<{ error: { code: string } }>("/v1/projects?key=github.com/acme/app");
       expect(project.status).toBe(403);
       expect(project.body.error.code).toBe("no-project-access");
+    },
+    TIMEOUT,
+  );
+
+  test(
+    "a block stops held and new teammate questions before they reach the runtime",
+    async () => {
+      const alice = await system().startSession("alice", "claude");
+      const bob = await system().startSession("bob", "codex");
+      const { http } = system().participant("bob");
+      const { slug } = await openConversation(alice, [bob]);
+      await enterApproval(bob);
+      const held = await sendRequest(alice, slug, bob.address, "Is checkout ready?");
+      await waitFor(async () => (await receiptsOf(alice, held))[0]?.hold === "awaiting-approval", { what: "the held question" });
+      expect((await http.post("/v1/me/questions", { mode: "block" })).body).toMatchObject({ declined: 1 });
+      await leaveApproval(bob);
+      const refused = await alice.tool("ferry_send", { conversation: slug, kind: "request", to: bob.address, body: "Can I test it?" });
+      expect(refused.error?.code).toBe("forbidden");
+      expect((await http.post("/v1/me/questions", { mode: "allow" })).status).toBe(200);
+      const fresh = await sendRequest(alice, slug, bob.address, "Where are the tests?");
+      await waitFor(() => bob.envelopes().find((item) => item.id === fresh), { what: "the new question after allow" });
+      expect(bob.envelopes().map((item) => item.id)).toEqual([fresh]);
     },
     TIMEOUT,
   );

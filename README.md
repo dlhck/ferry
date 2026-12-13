@@ -155,6 +155,8 @@ Then run `ferry messaging enroll --box dev` and `ferry sync --box dev`. Sync add
 
 When you remove the key, the next sync removes the hooks, the MCP entry, and the service from the box. `~/.ferry/messaging` and `~/.ferry/relay` stay. `ferry box remove --uninstall` removes the hooks, the MCP entry, and `~/.ferry/messaging`, and keeps `~/.ferry/relay`. On a machine without Ferry sync, use `ferry messaging enroll --relay <url>` and `ferry messaging setup`. See `ferry messaging --help` and `ferry relay --help`.
 
+On an enrolled operator machine, run `ferry messaging questions` to see whether you accept teammate questions. The default is `allow`. Run `ferry messaging questions block` to refuse new questions across all your repositories and devices on this relay. The relay also declines pending and delivered questions that your sessions have yet to acknowledge. It cannot recall a message already sent to a runtime. Acknowledged work, questions between your own sessions, replies and shared conversation history remain available. Run `ferry messaging questions allow` to accept new questions again. This does not reopen declined requests.
+
 ## Agent skill
 
 The [`skills/ferry`](skills/ferry/SKILL.md) skill tells agents how to work with Ferry on both machines, for example not to edit a Ferry-managed file on the box. Each Ferry build has the skill of its version, so Ferry installs it without network access.

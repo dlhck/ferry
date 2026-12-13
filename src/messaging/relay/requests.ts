@@ -50,6 +50,42 @@ import { RelayError, type Store } from "./store.ts";
 
 const OPEN: readonly string[] = OPEN_REQUEST_STATUSES;
 
+type QuestionMode = "allow" | "block";
+
+export function questionMode(store: Store, owner: string): QuestionMode {
+  return store.db.query<{ questions: QuestionMode }, [string]>("SELECT questions FROM owners WHERE id = ?").get(owner)!.questions;
+}
+
+export function checkQuestions(store: Store, recipient: string, sender: string, actor = sender): void {
+  if ((recipient !== sender || recipient !== actor) && questionMode(store, recipient) === "block") {
+    throw new RelayError("forbidden", "This owner does not accept teammate questions.", "Do not send the question to another session of this owner.");
+  }
+}
+
+/** Run in the same transaction as the setting change so a queued wake cannot get a new dispatch lease. */
+export function setQuestionMode(store: Store, owner: string, mode: QuestionMode) {
+  store.db.query("UPDATE owners SET questions = ? WHERE id = ?").run(mode, owner);
+  if (mode === "allow") return { mode, declined: 0 };
+  const pending = store.db.query<RequestRow, [string]>(
+    `SELECT r.* FROM requests r
+     JOIN sessions s ON s.id = r.assignee_session_id
+     JOIN messages m ON m.id = r.message_id
+     WHERE s.owner_id = ? AND r.status IN ('pending','delivered')
+       AND (m.sender_owner_id != s.owner_id OR EXISTS (
+         SELECT 1 FROM request_events e JOIN sessions a ON a.id = e.actor_session_id
+         WHERE e.request_id = r.message_id AND e.generation = r.generation
+           AND e.kind = 'reassigned' AND a.owner_id != s.owner_id
+       ))`,
+  ).all(owner);
+  for (const row of pending) {
+    swap(store, row.message_id, row.generation, row.assignee_session_id, "closed", "declined", store.iso());
+    supersedeRequestReceipts(store, row.message_id);
+    requestEvent(store, row.message_id, "closed", null, row.generation + 1, "declined: teammate questions blocked");
+    requestChanged(store, row.message_id);
+  }
+  return { mode, declined: pending.length };
+}
+
 export function isOpen(request: RequestRow): boolean {
   return OPEN.includes(request.status);
 }
@@ -178,6 +214,7 @@ export async function sendMessage(
         if (member !== sender.id) createReceipt(store, message, member, 0, false, receiptId(store));
       }
     } else if (body.kind === "request" && recipient !== null) {
+      checkQuestions(store, recipient.owner_id, sender.owner_id);
       message = insertMessage(store, conversationId, sender, "request", body.body, hop);
       const now = store.iso();
       store.db
@@ -320,6 +357,7 @@ export async function requestAction(store: Store, access: Access, actor: Session
       case "claim": {
         if (actor.owner_id !== assignee.owner_id) throw new RelayError("forbidden", "Only a session of the assignee's owner can claim this request.");
         if (actor.id === assignee.id) throw new RelayError("invalid-request", "This session is the assignee already.");
+        checkQuestions(store, actor.owner_id, sender.owner_id);
         if (request.status === "acknowledged" && assignee.state === "live" && body.takeover !== true) {
           throw new RelayError("in-progress", `${assignee.address} works on this request now.`, "Claim again with takeover: true to move it.");
         }
@@ -348,6 +386,7 @@ export async function requestAction(store: Store, access: Access, actor: Session
           throw new RelayError("forbidden", "Only a session of the sender's or the assignee's owner can reassign this request.");
         }
         if (target.id === assignee.id) throw new RelayError("invalid-request", `${target.address} is the assignee already.`);
+        checkQuestions(store, target.owner_id, sender.owner_id, actor.owner_id);
         if (!swap(store, requestId, request.generation, target.id, "pending", null, now)) throw conflict();
         supersedeRequestReceipts(store, requestId);
         joinConversation(store, conversation.id, target, "request");

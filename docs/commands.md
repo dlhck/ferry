@@ -70,6 +70,7 @@ The `ferry sherlock` commands exist only when the Sherlock integration is on and
     - [`ferry messaging show`](#ferry-messaging-show)
     - [`ferry messaging requests`](#ferry-messaging-requests)
     - [`ferry messaging peers`](#ferry-messaging-peers)
+    - [`ferry messaging questions`](#ferry-messaging-questions)
     - [`ferry messaging devices`](#ferry-messaging-devices)
     - [`ferry messaging revoke`](#ferry-messaging-revoke)
     - [`ferry messaging leave`](#ferry-messaging-leave)
@@ -1699,6 +1700,10 @@ Commands:
                                  the requests that they sent
   peers                          List the live sessions in the project of the
                                  current directory
+  questions [mode]               Show or change incoming teammate questions on
+                                 all your devices on this relay. block declines
+                                 unacknowledged questions. allow accepts new
+                                 ones.
   devices                        List the devices of your owner
   revoke <device>                Revoke a device credential of your owner, and
                                  end its sessions
@@ -1802,6 +1807,18 @@ Options:
 Usage: ferry messaging peers [options]
 
 List the live sessions in the project of the current directory
+
+Options:
+  -h, --help  display help for command
+```
+
+### ferry messaging questions
+
+```text
+Usage: ferry messaging questions [options] [mode]
+
+Show or change incoming teammate questions on all your devices on this relay.
+block declines unacknowledged questions. allow accepts new ones.
 
 Options:
   -h, --help  display help for command

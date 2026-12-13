@@ -20,7 +20,7 @@ import { joinConversation, members, requireMember } from "./conversations.ts";
 import { constraintView, getConversation, getMessage, getSession, messageView, type ConstraintRow, type SessionRow } from "./context.ts";
 import { MAX_ACTIVE_CONSTRAINTS } from "./limits.ts";
 import { createReceipt, requestEvent } from "./receipts.ts";
-import { insertMessage } from "./requests.ts";
+import { checkQuestions, insertMessage } from "./requests.ts";
 import { RelayError, emit, type Store } from "./store.ts";
 
 function getConstraint(store: Store, constraintId: string): ConstraintRow {
@@ -136,6 +136,7 @@ export async function constraintAction(store: Store, access: Access, session: Se
       case "request-resolution": {
         requireMember(store, constraint.conversation_id, session.id);
         if (responsible.id === session.id) throw new RelayError("invalid-request", "This session is the responsible session. Resolve the constraint.");
+        checkQuestions(store, responsible.owner_id, session.owner_id);
         const message = insertMessage(
           store,
           constraint.conversation_id,
