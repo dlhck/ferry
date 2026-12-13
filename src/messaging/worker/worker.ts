@@ -25,12 +25,13 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readlinkSync, statSync } from "node:fs";
 import type { Server } from "node:net";
 import { basename, join } from "node:path";
-import { holdsToken } from "../../manifest.ts";
+import { hasUrlCredential, holdsToken } from "../../manifest.ts";
 import { VERSION } from "../../version.ts";
 import { createClaudeAdapter } from "../adapters/claude.ts";
 import { createCodexAdapter } from "../adapters/codex.ts";
 import { transcriptSize } from "../adapters/transcript.ts";
 import type { Adapter, Check } from "../adapters/types.ts";
+import { REVIEW_HINT } from "../answers.ts";
 import { addCause, buildDigest, MAX_CAUSES, OFFLINE_CONTEXT, peerMessageIds, refusalContext, sessionStartContext, type DigestItem, type StrandedItem } from "./digest.ts";
 import { Outbox, type Method, type RelayAnswer, type RelayTransport, type Submitted } from "./outbox.ts";
 import { LOGIN, newId } from "../ids.ts";
@@ -277,6 +278,14 @@ export async function runWorker(input: WorkerInput): Promise<RunningWorker> {
   const client: RelayTransport = {
     async request(call) {
       try {
+        // Check each attempt, including a retry after the owner changed the setting while offline.
+        if (call.method === "POST" && (call.body as { kind?: string } | undefined)?.kind === "answer") {
+          const policy = await client.request({ method: "GET", path: "/v1/me/answers", signal: call.signal });
+          if (policy.status >= 300) return policy;
+          if (policy.status !== 200 || (policy.body as { mode?: string })?.mode !== "allow") {
+            return { status: 403, body: { error: { code: "forbidden", message: "The owner reviews answers.", hint: REVIEW_HINT } } };
+          }
+        }
         const answer = await input.client.request(call);
         reachable = true;
         lastContactAt = iso();
@@ -686,10 +695,11 @@ export async function runWorker(input: WorkerInput): Promise<RunningWorker> {
       const kind = args.kind;
       if (kind !== "update" && kind !== "request" && kind !== "answer") return failure("invalid-request", "The kind is update, request, or answer.");
       const text = typeof args.body === "string" ? args.body : "";
-      if (text === "") return failure("invalid-request", "The tool needs a body.");
+      if (text === "" || (kind === "answer" && !text.trim())) return failure("invalid-request", "The tool needs a body.");
       if (Buffer.byteLength(text) > MAX_BODY_BYTES) return failure("too-large", `The body has ${Buffer.byteLength(text)} bytes. The limit is ${MAX_BODY_BYTES}.`);
       // The check runs before the text leaves this host (design section 12).
       if (holdsToken(text)) return failure("secret-in-message", "The body has a text that looks like a token.");
+      if (kind === "answer" && hasUrlCredential(text)) return failure("secret-in-message", "Remove the URL credential from the answer.");
       const conversation = await conversationId(session, args.conversation);
       if (typeof conversation !== "string") return conversation;
       if (kind === "request" && !str(args.to)) return failure("invalid-request", "A request needs to: a session address or an owner login.");

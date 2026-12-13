@@ -142,6 +142,10 @@ export function getRequest(store: Store, messageId: string): RequestRow | null {
   return store.db.query<RequestRow, [string]>("SELECT * FROM requests WHERE message_id = ?").get(messageId);
 }
 
+export function answerMode(store: Store, owner: string): "allow" | "review" {
+  return store.db.query<{ answers: "allow" | "review" }, [string]>("SELECT answers FROM owners WHERE id = ?").get(owner)!.answers;
+}
+
 export function ownerView(store: Store, ownerId: string): Owner {
   const row = store.db
     .query<{ id: string; github_user_id: number; login: string }, [string]>("SELECT id, github_user_id, login FROM owners WHERE id = ?")

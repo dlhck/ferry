@@ -19,6 +19,7 @@ import { RelayError, emit, iso, type Store } from "./store.ts";
 export type DeviceRow = {
   id: string;
   owner_id: string;
+  created_by_device_id: string | null;
   name: string;
   platform: "linux" | "darwin";
   created_at: string;

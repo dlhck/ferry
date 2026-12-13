@@ -18,9 +18,11 @@
  * seconds, and at most 2 `go` decisions: the injection and one re-injection.
  */
 
+import { REVIEW_HINT } from "../answers.ts";
 import { OPEN_REQUEST_STATUSES, type DeliveryResult, type Dispatch, type DispatchDecision, type Hold, type Receipt } from "../protocol.ts";
 import { accessLost } from "./access.ts";
 import {
+  answerMode,
   conversationRef,
   getConversation,
   getMessage,
@@ -173,7 +175,7 @@ export function escapeBody(body: string): string {
 }
 
 /** The envelope text of design section 9.1. Both adapters inject it as it is. */
-export function envelope(store: Store, message: MessageRow, generation: number): string {
+export function envelope(store: Store, message: MessageRow, generation: number, review = false): string {
   const sender = sessionRef(store, message.sender_session_id);
   const conversation = conversationRef(store, getConversation(store, message.conversation_id));
   const request = message.kind === "request";
@@ -193,7 +195,7 @@ export function envelope(store: Store, message: MessageRow, generation: number):
     request
       ? `Before you act on it, call ferry_ack with id ${message.id} and generation ${generation}. If ferry_ack does not return "acknowledged", do not act on it.`
       : `Before you act on it, call ferry_ack with id ${message.id}. If ferry_ack does not return "acknowledged", do not act on it.`,
-    ...(request ? [`Answer it with ferry_send kind=answer answers=${message.id} generation=${generation}.`] : []),
+    ...(request ? [review ? REVIEW_HINT : `Answer it with ferry_send kind=answer answers=${message.id} generation=${generation}.`] : []),
     "---",
     escapeBody(message.body),
     "</ferry-message>",
@@ -257,7 +259,8 @@ export function dispatch(store: Store, deviceId: string, receiptId: string, body
     const leaseUntil = iso(now + LEASE_MS);
     store.db.query("UPDATE receipts SET attempts = attempts + 1, lease_until = ?, hold = NULL, retry_at = NULL WHERE id = ?").run(leaseUntil, row.id);
     if (wake) store.db.query("INSERT OR IGNORE INTO wake_log (session_id, receipt_id, at) VALUES (?, ?, ?)").run(session.id, row.id, iso(now));
-    return { decision: "go", leaseUntil, envelope: envelope(store, message, row.generation) };
+    const review = message.kind === "request" && answerMode(store, session.owner_id) === "review";
+    return { decision: "go", leaseUntil, envelope: envelope(store, message, row.generation, review) };
   });
 }
 

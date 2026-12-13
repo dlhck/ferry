@@ -2221,6 +2221,32 @@ the worker on the box.`);
       return view((call) => mode === undefined ? call("GET", "/v1/me/questions") : call("POST", "/v1/me/questions", {}, { mode }))();
     });
   messagingGroup
+    .command("answers [mode]")
+    .description("Show the answer policy on this relay. Use review to require an owner to publish answers or allow to let sessions answer directly.")
+    .action((mode?: string) => {
+      if (mode !== undefined && mode !== "allow" && mode !== "review") throw new FerryError("usage", "Use allow or review.");
+      return view((call) => mode === undefined ? call("GET", "/v1/me/answers") : call("POST", "/v1/me/answers", {}, { mode }))();
+    });
+  messagingGroup
+    .command("answer <request>")
+    .description("In review mode, publish the text on stdin as the assigned session's answer in shared conversation history. Use a machine enrolled directly with GitHub.")
+    .requiredOption("--generation <number>", "the current request generation from ferry messaging requests")
+    .action(async (request: string, options: { generation: string }) => {
+      const { isId } = await import("./messaging/ids.ts");
+      const { answerProblem } = await import("./messaging/answers.ts");
+      const generation = Number(options.generation);
+      if (!isId("message", request) || !/^[1-9]\d*$/.test(options.generation) || !Number.isSafeInteger(generation)) {
+        throw new FerryError("usage", "Use a request message id and a positive generation number.");
+      }
+      const body = (await (dependencies.readStdin ?? (() => Bun.stdin.text()))()).replace(/\r?\n$/, "");
+      const problem = answerProblem(body);
+      if (problem) throw new FerryError("usage", problem);
+      await view(async (call) => {
+        const result = await call("POST", `/v1/requests/${request}/answer`, {}, { body, generation }) as { message: { id: string } };
+        return { request, generation, answer: result.message.id };
+      })();
+    });
+  messagingGroup
     .command("devices")
     .description("List the devices of your owner")
     .action(() => view(async (call) => call("GET", "/v1/devices"))());

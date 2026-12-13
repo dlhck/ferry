@@ -71,6 +71,8 @@ The `ferry sherlock` commands exist only when the Sherlock integration is on and
     - [`ferry messaging requests`](#ferry-messaging-requests)
     - [`ferry messaging peers`](#ferry-messaging-peers)
     - [`ferry messaging questions`](#ferry-messaging-questions)
+    - [`ferry messaging answers`](#ferry-messaging-answers)
+    - [`ferry messaging answer`](#ferry-messaging-answer)
     - [`ferry messaging devices`](#ferry-messaging-devices)
     - [`ferry messaging revoke`](#ferry-messaging-revoke)
     - [`ferry messaging leave`](#ferry-messaging-leave)
@@ -1704,6 +1706,13 @@ Commands:
                                  all your devices on this relay. block declines
                                  unacknowledged questions. allow accepts new
                                  ones.
+  answers [mode]                 Show the answer policy on this relay. Use
+                                 review to require an owner to publish answers
+                                 or allow to let sessions answer directly.
+  answer [options] <request>     In review mode, publish the text on stdin as
+                                 the assigned session's answer in shared
+                                 conversation history. Use a machine enrolled
+                                 directly with GitHub.
   devices                        List the devices of your owner
   revoke <device>                Revoke a device credential of your owner, and
                                  end its sessions
@@ -1822,6 +1831,32 @@ block declines unacknowledged questions. allow accepts new ones.
 
 Options:
   -h, --help  display help for command
+```
+
+### ferry messaging answers
+
+```text
+Usage: ferry messaging answers [options] [mode]
+
+Show the answer policy on this relay. Use review to require an owner to publish
+answers or allow to let sessions answer directly.
+
+Options:
+  -h, --help  display help for command
+```
+
+### ferry messaging answer
+
+```text
+Usage: ferry messaging answer [options] <request>
+
+In review mode, publish the text on stdin as the assigned session's answer in
+shared conversation history. Use a machine enrolled directly with GitHub.
+
+Options:
+  --generation <number>  the current request generation from ferry messaging
+                         requests
+  -h, --help             display help for command
 ```
 
 ### ferry messaging devices
