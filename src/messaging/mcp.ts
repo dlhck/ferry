@@ -80,6 +80,7 @@ export const MESSAGING_TOOLS: readonly { readonly name: string; readonly descrip
     name: "ferry_peers",
     description: "List the sessions in the project of this session, with their address, state, task, branch, and host.",
     inputSchema: object({
+      owner: string("Only live sessions of this exact GitHub login, with or without @. Combine with query to narrow by topic."),
       query: string("Words to find in the address, owner, task, or branch."),
       conversation: string("Only the members of this conversation (id or slug)."),
     }),

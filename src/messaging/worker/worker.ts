@@ -33,7 +33,7 @@ import { transcriptSize } from "../adapters/transcript.ts";
 import type { Adapter, Check } from "../adapters/types.ts";
 import { addCause, buildDigest, MAX_CAUSES, OFFLINE_CONTEXT, peerMessageIds, refusalContext, sessionStartContext, type DigestItem, type StrandedItem } from "./digest.ts";
 import { Outbox, type Method, type RelayAnswer, type RelayTransport, type Submitted } from "./outbox.ts";
-import { newId } from "../ids.ts";
+import { LOGIN, newId } from "../ids.ts";
 import type {
   Activity,
   ConversationSummary,
@@ -44,6 +44,7 @@ import type {
   Receipt,
   RelayEvent,
   Runtime,
+  SessionInfo,
   SessionRegister,
   SessionRegistered,
 } from "../protocol.ts";
@@ -661,16 +662,24 @@ export async function runWorker(input: WorkerInput): Promise<RunningWorker> {
     },
 
     async ferry_peers(session, args) {
+      const owner = str(args.owner)?.replace(/^@/, "").toLowerCase();
+      if (args.owner !== undefined && (!owner || !LOGIN.test(owner))) return failure("invalid-request", "Use a GitHub login for owner.");
       let conversation: string | undefined;
       if (args.conversation !== undefined) {
         const resolved = await conversationId(session, args.conversation);
         if (typeof resolved !== "string") return resolved;
         conversation = resolved;
       }
-      return await readTool(
-        `/v1/projects/${id(session.projectId)}/sessions${query({ query: str(args.query), conversationId: conversation })}`,
+      const result = await readTool(
+        `/v1/projects/${id(session.projectId)}/sessions${query({ query: str(args.query), conversationId: conversation, state: owner ? "live" : undefined })}`,
         "Send a request to one session by its address. A login works only when that owner has one live session in the conversation.",
       );
+      if (!owner || !result.ok) return result;
+      const { sessions } = result.result as { sessions: SessionInfo[] };
+      const matches = sessions.filter((peer) => peer.owner.login.toLowerCase() === owner);
+      return success({ sessions: matches }, matches.length === 0
+        ? "No live session matches. Check the login and topic with your user."
+        : "Use the exact session address. If several sessions fit, ask your user which one to contact.");
     },
 
     async ferry_send(session, args) {
