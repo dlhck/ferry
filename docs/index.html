@@ -20,7 +20,7 @@
 <meta name="twitter:description" content="Run agents on your laptop or a remote Linux box with the setup you already use. Ferry keeps your skills, instructions, MCP servers and supported settings in sync. Logins stay on the machine that has them.">
 <meta name="twitter:image" content="https://dlhck.github.io/ferry/og.png">
 <meta name="twitter:image:alt" content="Ferry. Your agent setup. Wherever you run. An illustration of a ferry that carries labelled cargo from a harbor to three island boxes, while a key stays on the quay.">
-<meta name="theme-color" content="#F1EADB">
+<meta name="theme-color" content="#FAE8CF">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -29,13 +29,13 @@
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Young+Serif&display=swap" rel="stylesheet">
 <style>
 :root{
-  --paper:#F1EADB;
-  --paper-2:#E7DDC8;
+  --paper:#FBF7EE;
+  --paper-2:#EEE7D8;
   --paper-3:#DCCFB4;
   --ink:#13233A;
   --ink-2:#3C4A5E;
   --rule:rgba(19,35,58,.16);
-  --brass:#8A5A0E;
+  --brass:#22635F;
   --brass-bright:#C8902F;
   --signal:#1E7F58;
   --red:#A8351F;
@@ -67,7 +67,6 @@ img{max-width:100%;height:auto}
 .skip{position:absolute;left:-9999px;top:0}
 .skip:focus{left:1rem;top:1rem;z-index:200;background:var(--ink);color:var(--paper);padding:.5rem .8rem;border-radius:8px}
 .wrap{width:min(1160px,100% - 2.5rem);margin-inline:auto}
-.wrap-wide{width:min(1280px,100% - 1.5rem);margin-inline:auto}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* header */
@@ -77,61 +76,63 @@ img{max-width:100%;height:auto}
 .top nav{display:flex;gap:1.4rem;flex-wrap:wrap;font-weight:500;font-size:.95rem}
 .top nav a{color:var(--ink);text-decoration:none;padding:.25rem 0;border-bottom:1.5px solid transparent}
 .top nav a:hover{border-bottom-color:var(--brass-bright)}
-@media (max-width:720px){.top nav .opt{display:none}}
+.top nav{align-items:center}
+.top nav .github{border:1px solid var(--ink);border-radius:8px;padding:.55rem .9rem;line-height:1.2}
+.top nav .github:hover{background:var(--ink);color:var(--paper)}
+@media (max-width:840px){.top nav .opt{display:none}}
+@media (max-width:420px){.top nav{gap:.8rem}.top nav .github{padding:.45rem .6rem}}
 
 /* hero */
-.hero{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(1.5rem,4vw,4rem);align-items:center;padding:clamp(2rem,6vw,4.5rem) 0 clamp(1.5rem,3vw,2.5rem)}
 h1,h2,h3{font-family:var(--display);font-weight:400;letter-spacing:-.01em;margin:0}
-h1{font-size:clamp(2.5rem,5.6vw,4.3rem);line-height:1.02;text-wrap:balance}
+h1{font-size:clamp(2rem,5vw,3.95rem);line-height:1.06;letter-spacing:-.035em}
 h1 em{font-style:normal;color:var(--brass)}
-.hero > div:first-child{container-type:inline-size}
-.hero h1{font-size:clamp(2rem,10.2cqi,4.3rem)}
 h2{font-size:clamp(1.55rem,3vw,2.35rem);line-height:1.12;text-wrap:balance}
 h3{font-size:1.35rem;line-height:1.2}
-.lede{font-size:1.15rem;line-height:1.55;color:var(--ink-2);margin:0 0 1.4rem;max-width:34rem}
-.lede strong{color:var(--ink);font-weight:600}
-@media (max-width:860px){.hero{grid-template-columns:minmax(0,1fr);align-items:start}}
+.top{position:absolute;top:0;left:0;right:0;z-index:5}
+.hero-band{position:relative;isolation:isolate;background:#fae8cf}
+.crossing{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:68% 48%;z-index:-1}
+@media (min-width:841px){
+  .crossing{mask-image:linear-gradient(90deg,rgba(0,0,0,.4) 20%,#000 55%)}
+}
+@media (min-width:1900px){
+  .crossing{object-fit:fill;width:1900px;left:calc(50% - 950px);mask-image:linear-gradient(90deg,transparent,#000 52%,#000 91%,transparent)}
+}
+.hero{padding:clamp(8rem,10vw,11rem) 0 clamp(4rem,6.5vw,8rem)}
+.hero > div{width:min(48%,34rem)}
+.lede{font-size:clamp(1.05rem,1.48vw,1.25rem);line-height:1.5;margin:1.35rem 0 1.65rem;max-width:26em}
+@media (max-width:840px){
+  .hero{padding:7rem 0 min(55vw,25rem)}
+  .hero > div{width:min(100%,34rem)}
+  h1{font-size:clamp(1.9rem,9.6vw,3.8rem)}
+  .crossing{top:auto;height:min(63vw,29rem);object-position:94% bottom;mask-image:linear-gradient(transparent,#000 32%)}
+}
 
 /* install */
 .install{display:grid;gap:.6rem}
 .cmd-row{display:flex;align-items:stretch;background:var(--night);color:var(--paper);border-radius:11px;overflow:hidden;box-shadow:0 1px 0 rgba(255,255,255,.06) inset,0 10px 24px -14px rgba(19,35,58,.6)}
-.cmd-row code{flex:1;min-width:0;display:block;padding:.85rem 1rem;font-size:.84rem;line-height:1.45;overflow-x:auto;white-space:nowrap;scrollbar-width:none;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 2.5rem),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 2.5rem),transparent)}
-.cmd-row code::-webkit-scrollbar{display:none}
+.cmd-row code{flex:1;min-width:0;display:block;padding:.85rem 1rem;font-size:.84rem;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
 .cmd-row code .p{color:#E0B25A;user-select:none;-webkit-user-select:none}
 .cmd-row code .dim{color:#9FB0C3}
 .copy{flex:none;display:inline-flex;align-items:center;gap:.4rem;border:0;border-left:1px solid rgba(241,234,219,.14);background:transparent;color:var(--paper);font:600 .78rem/1 var(--sans);letter-spacing:.02em;padding:0 1rem;cursor:pointer;min-width:5.6rem;justify-content:center}
 .copy:hover{background:rgba(241,234,219,.08)}
 .copy svg{width:15px;height:15px}
 .copy[data-state=copied]{color:#7FD6A8}
-.install-note{font-size:.9rem;color:var(--ink-2);margin:.1rem 0 0}
 .tabs{display:flex;gap:.25rem}
 .tab{border:0;background:none;color:var(--ink-2);font:600 .78rem/1 var(--mono);padding:.45rem .7rem;border-radius:7px;cursor:pointer}
 .tab:hover{color:var(--ink);background:rgba(19,35,58,.06)}
 .tab[aria-selected="true"]{color:var(--paper);background:var(--night)}
 .cmd-row[hidden]{display:none}
-.hero-links{display:flex;flex-wrap:wrap;gap:.5rem 1.2rem;margin-top:1.1rem;font-weight:600;font-size:.95rem}
-
-/* hero band: a chart of shallow water, with a grid and depth contours */
-.top{position:absolute;top:0;left:0;right:0;z-index:5}
-.hero-band{position:relative;padding:4.2rem 0 clamp(3.5rem,7vw,5.5rem);overflow:hidden;
-  background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1400' height='820' viewBox='0 0 1400 820'%3E%3Cg fill='none' stroke='%2313233A' stroke-opacity='.11' stroke-width='1.3'%3E%3Cpath d='M1030 170 L1033 180 L1029 190 L1019 199 L1006 205 L993 210 L982 214 L972 218 L964 223 L957 228 L948 232 L940 236 L930 239 L921 242 L911 245 L900 248 L889 250 L877 251 L865 250 L854 247 L843 243 L833 238 L823 234 L812 229 L802 223 L793 216 L790 206 L791 196 L797 186 L806 177 L814 170 L818 164 L818 157 L814 149 L809 140 L806 130 L807 120 L812 111 L820 104 L830 98 L840 94 L852 90 L864 87 L876 85 L888 86 L900 88 L911 91 L922 95 L932 98 L941 101 L951 104 L960 109 L967 115 L973 122 L976 129 L981 136 L987 141 L996 147 L1009 153 L1021 161Z'/%3E%3Cpath d='M1107 170 L1105 186 L1094 201 L1078 213 L1060 223 L1043 231 L1027 238 L1013 245 L999 252 L986 258 L973 263 L960 270 L947 278 L934 287 L918 296 L900 303 L881 306 L861 304 L844 298 L828 290 L812 282 L796 276 L779 270 L761 263 L745 253 L736 240 L734 225 L740 209 L750 194 L761 181 L766 170 L766 160 L761 148 L754 135 L749 120 L748 105 L752 90 L760 77 L772 64 L786 54 L803 45 L822 40 L842 38 L863 40 L882 46 L900 51 L916 56 L932 58 L949 59 L966 60 L983 64 L996 72 L1006 82 L1014 94 L1020 105 L1030 114 L1045 122 L1063 131 L1083 141 L1099 155Z'/%3E%3Cpath d='M1174 170 L1166 191 L1152 210 L1134 226 L1114 241 L1093 253 L1072 262 L1050 270 L1029 276 L1011 283 L996 293 L982 307 L968 324 L949 342 L926 356 L900 364 L873 362 L847 354 L824 343 L803 331 L782 322 L758 315 L733 307 L711 296 L695 280 L688 261 L689 239 L697 219 L705 201 L710 185 L709 170 L704 155 L698 138 L692 120 L690 101 L691 81 L696 60 L705 40 L718 21 L738 5 L764 -5 L793 -8 L824 -3 L853 5 L878 14 L900 20 L921 20 L944 18 L968 15 L992 17 L1014 24 L1031 36 L1044 51 L1056 66 L1070 78 L1090 89 L1114 100 L1139 113 L1160 129 L1172 149Z' stroke-dasharray='5 7'/%3E%3Cpath d='M1231 170 L1223 195 L1211 219 L1193 241 L1170 259 L1141 273 L1110 283 L1079 290 L1055 297 L1037 309 L1023 328 L1010 354 L993 381 L967 405 L935 419 L900 421 L865 414 L834 400 L805 386 L777 374 L748 364 L719 355 L691 342 L670 324 L656 301 L651 277 L651 252 L652 230 L651 209 L647 190 L642 170 L638 150 L635 128 L633 106 L632 82 L631 55 L633 27 L642 -2 L661 -27 L691 -44 L729 -49 L771 -45 L811 -34 L845 -22 L874 -15 L900 -15 L927 -20 L956 -26 L987 -29 L1017 -24 L1043 -13 L1065 2 L1085 18 L1107 32 L1132 45 L1161 59 L1188 75 L1211 95 L1226 119 L1232 144Z'/%3E%3Cpath d='M1286 170 L1284 200 L1273 229 L1252 255 L1219 275 L1179 289 L1139 298 L1106 307 L1084 321 L1071 344 L1060 376 L1045 411 L1020 444 L985 467 L943 476 L900 473 L859 461 L820 447 L784 433 L750 420 L716 406 L685 389 L660 367 L641 343 L627 317 L616 292 L604 267 L593 244 L582 220 L575 195 L573 170 L575 145 L576 119 L574 91 L567 60 L561 25 L562 -12 L576 -46 L607 -71 L652 -83 L704 -82 L755 -71 L800 -58 L837 -50 L869 -49 L900 -55 L933 -64 L969 -69 L1005 -69 L1039 -62 L1072 -51 L1104 -38 L1137 -25 L1171 -11 L1204 6 L1233 28 L1256 53 L1271 81 L1279 110 L1284 140Z'/%3E%3Cpath d='M1347 170 L1348 205 L1332 238 L1300 266 L1255 287 L1207 301 L1167 314 L1140 330 L1126 356 L1117 391 L1105 432 L1082 472 L1046 503 L1001 521 L951 527 L900 523 L851 513 L805 500 L762 484 L724 464 L690 439 L663 411 L641 383 L619 357 L596 334 L569 311 L542 288 L520 261 L507 232 L505 201 L510 170 L515 140 L514 109 L504 75 L490 35 L482 -9 L490 -51 L518 -85 L566 -105 L625 -110 L686 -105 L741 -94 L787 -87 L827 -85 L863 -90 L900 -97 L939 -104 L979 -106 L1021 -106 L1064 -103 L1109 -98 L1155 -90 L1201 -77 L1241 -58 L1273 -31 L1294 1 L1307 36 L1316 70 L1326 103 L1338 136Z' stroke-dasharray='5 7'/%3E%3Cpath d='M1410 170 L1404 209 L1376 245 L1333 274 L1283 296 L1240 315 L1209 337 L1193 365 L1183 403 L1170 446 L1149 489 L1114 526 L1068 553 L1015 571 L958 579 L900 579 L843 571 L790 554 L743 527 L706 493 L676 457 L651 424 L624 397 L591 376 L550 359 L506 338 L469 312 L446 279 L438 243 L443 206 L449 170 L448 135 L436 97 L418 54 L405 7 L407 -41 L432 -82 L478 -111 L540 -126 L606 -130 L668 -128 L723 -124 L771 -124 L815 -126 L858 -129 L900 -133 L944 -137 L990 -143 L1040 -150 L1097 -157 L1157 -160 L1216 -152 L1267 -132 L1305 -100 L1327 -60 L1339 -18 L1347 22 L1360 59 L1379 95 L1399 131Z'/%3E%3Cpath d='M228 640 L228 648 L224 656 L217 663 L209 669 L200 674 L191 678 L184 683 L178 687 L171 692 L164 697 L157 701 L149 706 L141 712 L131 718 L120 724 L107 728 L95 728 L83 725 L74 717 L68 707 L64 698 L60 689 L55 683 L48 678 L41 674 L33 669 L28 662 L26 655 L27 647 L28 640 L29 633 L29 626 L27 618 L26 609 L27 600 L30 591 L36 584 L44 577 L54 572 L64 568 L76 566 L87 566 L99 567 L110 571 L120 576 L128 581 L136 584 L145 584 L155 582 L167 579 L181 578 L194 579 L204 584 L210 591 L214 600 L216 608 L218 616 L221 624 L225 632Z'/%3E%3Cpath d='M286 640 L281 653 L274 664 L264 675 L255 685 L246 694 L237 703 L227 712 L216 719 L203 725 L191 731 L179 738 L167 748 L154 760 L139 772 L120 782 L99 785 L79 781 L63 770 L51 755 L42 740 L35 726 L28 716 L17 708 L5 702 L-6 694 L-16 685 L-23 674 L-27 663 L-29 652 L-32 640 L-35 628 L-38 615 L-39 602 L-36 589 L-30 576 L-20 564 L-10 554 L3 543 L16 534 L32 527 L49 523 L69 524 L88 529 L105 537 L120 546 L133 550 L146 550 L161 546 L180 540 L202 535 L223 535 L241 541 L254 550 L263 563 L269 576 L275 589 L280 601 L285 614 L287 627Z' stroke-dasharray='5 7'/%3E%3Cpath d='M332 640 L324 656 L317 671 L311 686 L306 701 L299 717 L288 730 L272 741 L253 750 L235 757 L218 766 L204 779 L189 796 L170 815 L147 831 L120 839 L92 838 L67 826 L46 808 L31 788 L19 770 L7 755 L-6 744 L-21 734 L-36 724 L-49 712 L-62 700 L-73 686 L-84 672 L-96 657 L-105 640 L-111 622 L-111 604 L-105 586 L-93 570 L-80 555 L-66 540 L-53 524 L-39 509 L-22 495 L-0 486 L26 483 L53 488 L79 498 L101 509 L120 515 L138 515 L158 509 L181 500 L209 492 L237 489 L264 493 L286 503 L304 517 L318 533 L329 550 L338 568 L343 586 L344 605 L339 623Z'/%3E%3Cpath d='M367 640 L363 659 L364 678 L366 699 L365 721 L356 741 L338 757 L314 770 L290 780 L268 791 L250 807 L233 828 L213 852 L187 873 L155 887 L120 889 L86 880 L56 863 L31 842 L11 821 L-7 803 L-24 787 L-40 772 L-56 757 L-71 743 L-88 729 L-108 715 L-131 700 L-155 683 L-176 663 L-189 640 L-190 616 L-180 593 L-163 572 L-143 553 L-126 535 L-112 515 L-99 494 L-82 474 L-58 458 L-28 451 L7 452 L41 460 L71 470 L97 477 L120 477 L144 470 L172 460 L203 450 L237 445 L271 446 L303 453 L332 465 L358 481 L379 501 L393 523 L400 548 L398 573 L389 598 L377 620Z' stroke-dasharray='5 7'/%3E%3C/g%3E%3C/svg%3E") right -120px top -60px/1400px 820px no-repeat,
-    linear-gradient(rgba(19,35,58,.055) 1px,transparent 1px) 0 0/88px 88px,
-    linear-gradient(90deg,rgba(19,35,58,.055) 1px,transparent 1px) 0 0/88px 88px,
-    linear-gradient(180deg,#D9E4E3 0%,#CFDDE0 55%,#C5D7DC 100%)}
-.band-edge{position:absolute;left:0;right:0;bottom:-1px;width:100%;height:18px;display:block}
-.hero-links a{color:#6B4507}
-.hero-links a:hover{color:var(--ink)}
+.hero-links{display:flex;gap:1.5rem;margin:1.25rem 0 0;font-weight:600;font-size:1rem}
+.hero-links a{color:var(--ink);text-decoration:none}
+.hero-links a:hover{text-decoration:underline}
 @media (max-width:560px){
-  .hero-band .voyage{width:100%}
-  .hero-band .plate{border-radius:0;border-left:0;border-right:0}
-  .hero-band .deck{padding-inline:.75rem}
-  .hero-band .term{min-height:0}
-  .hero-band .term pre{font-size:.76rem;line-height:1.65}
+  .term pre{font-size:.76rem;line-height:1.65}
+  .copy{min-width:0;padding:0 .7rem}
+  .cmd-row code{font-size:.76rem;padding:.85rem .65rem}
 }
 
 /* voyage figure */
-.voyage{position:relative;margin-top:.5rem;margin-bottom:0}
+.voyage{position:relative;margin:0 0 2rem}
 .plate{position:relative;border:1.5px solid var(--ink);border-radius:18px;overflow:hidden;background:#EFE3C8;box-shadow:0 30px 60px -40px rgba(19,35,58,.55)}
 .plate svg{display:block;width:100%;height:auto}
 .plate-tag{position:absolute;left:14px;top:12px;font:500 .7rem/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-2);background:rgba(241,234,219,.8);padding:.4rem .55rem;border:0;border-radius:6px;cursor:help}
@@ -207,7 +208,7 @@ h3{font-size:1.35rem;line-height:1.2}
 }
 
 /* sections */
-section.band{padding:clamp(4rem,9vw,7.5rem) 0 0}
+section.band{padding:clamp(3.5rem,7vw,6rem) 0 0}
 .sec-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1.5rem 3rem;align-items:end;margin-bottom:clamp(2rem,4vw,3rem)}
 .sec-head p{margin:0;color:var(--ink-2);font-size:1.08rem;max-width:36rem}
 @media (max-width:860px){.sec-head{grid-template-columns:minmax(0,1fr)}}
@@ -238,18 +239,25 @@ section.band{padding:clamp(4rem,9vw,7.5rem) 0 0}
 section.benefits{padding-top:clamp(2.5rem,6vw,4.5rem)}
 .gains{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1.2rem clamp(1.2rem,3vw,2.2rem)}
 .gains li{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
-.gains svg{width:40px;height:40px;padding:7px;border-radius:10px;background:var(--paper-2);color:var(--ink);margin-bottom:.9rem}
+.gains svg{width:40px;height:40px;padding:7px;border-radius:10px;background:#DCEAE2;color:var(--brass);margin-bottom:.9rem}
 .gains h3{font-size:1.22rem;line-height:1.22;text-wrap:balance}
 .gains p{margin:.5rem 0 .7rem;color:var(--ink-2);font-size:.98rem}
 .gain-cmd{margin-top:auto;text-decoration:none}
 .gain-cmd code{font:600 .8rem/1.3 var(--mono);color:var(--brass);background:var(--paper-2);padding:.25rem .5rem;border-radius:6px;display:inline-block}
 .gain-cmd:hover code{background:var(--ink);color:var(--paper)}
-.lede-em{margin-top:-.4rem}
+.dispatch{display:grid;grid-template-columns:1fr 1fr;gap:clamp(2rem,6vw,5rem);align-items:center}
+.dispatch img{display:block;border-radius:var(--radius)}
+.dispatch p{color:var(--ink-2)}
+.dispatch .eyebrow{font:600 .78rem var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--brass)}
+@media (max-width:760px){.dispatch{grid-template-columns:1fr;gap:1rem}}
 @media (max-width:1000px){.gains{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){.gains{grid-template-columns:minmax(0,1fr)}.gains svg{margin-bottom:.6rem}}
 
 /* agents register */
-.register{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+summary{cursor:pointer;color:var(--brass);font-weight:600}
+summary:hover{color:var(--ink)}
+.checks,.entry details{margin-top:1rem}
+.register{align-items:start;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
 .entry{border:1.5px solid var(--ink);border-radius:var(--radius);padding:1.2rem 1.3rem 1.2rem;background:var(--paper);min-width:0}
 .entry-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:.2rem 1rem;padding-bottom:.8rem;border-bottom:1.5px solid var(--ink)}
 .entry-head h3{margin:0}
@@ -261,10 +269,8 @@ section.benefits{padding-top:clamp(2.5rem,6vw,4.5rem)}
 .entry dd{margin:0;color:var(--ink-2);font-size:.96rem}
 .entry dd code{white-space:normal;overflow-wrap:anywhere}
 .manual{font-weight:600;color:var(--red)}
-.berth{border-style:dashed;border-color:rgba(19,35,58,.35);background:repeating-linear-gradient(135deg,transparent 0 10px,rgba(19,35,58,.035) 10px 20px);display:flex;align-items:center;justify-content:center;min-height:7rem}
-.berth span{font:500 .75rem/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:rgba(19,35,58,.5)}
 .sub-h{margin:clamp(2.5rem,5vw,3.5rem) 0 1rem;font-size:1.6rem}
-.harbor{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.45fr);gap:1rem}
+.harbor{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem}
 .entry.integ{background:var(--night);color:var(--paper);border-color:var(--night)}
 .entry.integ .entry-head{border-bottom-color:rgba(241,234,219,.25)}
 .entry.integ .entry-head code{background:rgba(241,234,219,.1);color:#E0B25A}
@@ -276,9 +282,8 @@ section.benefits{padding-top:clamp(2.5rem,6vw,4.5rem)}
 .works{list-style:none;margin:.85rem 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:1.25rem 1.5rem}
 .works b{display:block;font-weight:600}
 .works span{color:var(--ink-2);font-size:.95rem}
-@media (max-width:900px){.harbor{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.harbor .berth{grid-column:1 / -1;min-height:4.5rem}}
 @media (max-width:640px){.harbor{grid-template-columns:minmax(0,1fr)}}
-@media (max-width:760px){.register{grid-template-columns:minmax(0,1fr)}.register .berth + .berth{display:none}}
+@media (max-width:760px){.register{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:480px){.entry-head{grid-template-columns:minmax(0,1fr)}.entry-head code{justify-self:start;margin-top:.4rem}.entry dl{grid-template-columns:minmax(0,1fr)}.entry dt{padding-bottom:0}.entry dd{border-top:0;padding-top:.2rem}.entry dt:first-of-type{padding-top:.7rem}.harbor .berth{min-height:5rem}}
 
 /* daily */
@@ -410,45 +415,93 @@ button.mi[aria-disabled=true]{color:rgba(0,0,0,.4);background:none}
     Ferry
   </a>
   <nav aria-label="Primary">
+    <a class="opt" href="#messaging">Messaging</a>
     <a class="opt" href="#how">How it works</a>
     <a class="opt" href="#agents">Agents</a>
     <a class="opt" href="#daily">Daily use</a>
     <a class="opt" href="#customs">Security</a>
-    <a href="#start">Quick start</a>
     <a href="getting-started.html">Docs</a>
-    <a href="https://github.com/dlhck/ferry">GitHub</a>
+    <a class="github" href="https://github.com/dlhck/ferry">GitHub ↗</a>
   </nav>
 </header>
 
 <main id="main">
 <div class="hero-band">
+  <img class="crossing" src="assets/crossing.webp" width="1942" height="809" fetchpriority="high" alt="">
 <section class="hero wrap" aria-labelledby="hero-title">
   <div>
-    <h1 id="hero-title">Your agent setup.<br> <em>Wherever you run.</em></h1>
-  </div>
-  <div>
-    <p class="lede">Run agents on your laptop or a remote Linux box with the skills, instructions, MCP servers and supported settings you already use. Ferry keeps them in sync as you work, so every box gets your setup without you rebuilding it by hand.</p>
-    <p class="lede lede-em"><strong>Change a skill locally. Your remote agents get it too.</strong></p>
+    <h1 id="hero-title">Your agent setup.<br><em>On every box.</em></h1>
+    <p class="lede">Sync skills, instructions and MCP servers across your laptop and remote Linux boxes. Move a project with Ferry and resume your agent session right where you left off.</p>
     <div class="install">
       <div class="tabs" role="tablist" aria-label="Install with">
-        <button class="tab" type="button" role="tab" id="tab-curl" aria-selected="true" aria-controls="panel-curl">curl</button>
-        <button class="tab" type="button" role="tab" id="tab-npm" aria-selected="false" aria-controls="panel-npm" tabindex="-1">npm</button>
+        <button class="tab" type="button" role="tab" id="tab-npm" aria-selected="true" aria-controls="panel-npm">npm</button>
+        <button class="tab" type="button" role="tab" id="tab-curl" aria-selected="false" tabindex="-1" aria-controls="panel-curl">curl</button>
       </div>
-      <div class="cmd-row" role="tabpanel" id="panel-curl" aria-labelledby="tab-curl">
+      <div class="cmd-row" role="tabpanel" id="panel-curl" aria-labelledby="tab-curl" hidden>
         <code id="cmd-curl"><span class="p" aria-hidden="true">$ </span>curl -fsSL https://raw.githubusercontent.com/dlhck/ferry/main/install.sh | sh</code>
         <button class="copy" type="button" data-copy="cmd-curl" aria-label="Copy the curl install command"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="label">Copy</span></button>
       </div>
-      <div class="cmd-row" role="tabpanel" id="panel-npm" aria-labelledby="tab-npm" hidden>
+      <div class="cmd-row" role="tabpanel" id="panel-npm" aria-labelledby="tab-npm">
         <code id="cmd-npm"><span class="p" aria-hidden="true">$ </span>npm i -g @dlhck/ferry</code>
         <button class="copy" type="button" data-copy="cmd-npm" aria-label="Copy the npm install command"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="label">Copy</span></button>
       </div>
-      <p class="install-note">macOS or Linux, arm64 or x64. With npm, do not pass <code>--omit=optional</code>. Update later with <code>ferry self-update</code>.</p>
     </div>
-    <p class="hero-links"><a href="https://github.com/dlhck/ferry">Source on GitHub</a><a href="https://www.npmjs.com/package/@dlhck/ferry">npm package</a><a href="https://github.com/dlhck/ferry/releases">Releases</a></p>
+    <p class="hero-links"><a href="#start">Quick start →</a><a href="#how">See how it works ↓</a></p>
+  </div>
+</section>
+</div>
+
+<section class="band wrap benefits" id="why" aria-labelledby="why-title">
+  <h2 class="sr-only" id="why-title">What you can do with Ferry</h2>
+  <ul class="gains">
+    <li>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 12a10 10 0 0 1 18-3M26 20a10 10 0 0 1-18 3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M24 3.5V9h-5.5M8 28.5V23h5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <h3>Sync as you work</h3>
+      <p>Edit a skill on your laptop. Ferry’s watcher sends the change to every connected box.</p>
+      <a class="gain-cmd" href="#cmd-watch"><code>ferry watch install</code></a>
+    </li>
+    <li>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="6" width="26" height="18" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M3 11h26M11 29h10M16 24v5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="7" cy="8.6" r="1" fill="currentColor"/><circle cx="10.4" cy="8.6" r="1" fill="currentColor"/></svg>
+      <h3>Preview locally</h3>
+      <p>Run a dev server on a box and open it on localhost. Ferry can follow new ports as agents announce them.</p>
+      <a class="gain-cmd" href="#cmd-tunnel"><code>ferry tunnel --follow</code></a>
+    </li>
+    <li>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 11h20M18 5l6 6-6 6M28 21H8M14 15l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <h3>Move a project</h3>
+      <p>Take your Git checkout, untracked files and Claude or Codex sessions to another machine and back.</p>
+      <a class="gain-cmd" href="#cmd-move"><code>ferry move</code></a>
+    </li>
+    <li>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.6 15.6L28 28M23 23l-3.5 3.5M26 20l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      <h3>Set secrets per box</h3>
+      <p>Send selected environment variables over SSH to one box. They stay out of sync and the Git snapshot.</p>
+      <a class="gain-cmd" href="box-secrets.html"><code>ferry secrets set</code></a>
+    </li>
+  </ul>
+</section>
+
+
+<section class="band wrap dispatch" id="messaging" aria-labelledby="messaging-title">
+  <img src="assets/messaging.webp" loading="lazy" alt="" width="1120" height="746">
+  <div>
+    <p class="eyebrow">Agent messaging</p>
+    <h2 id="messaging-title">Ask the session that knows.</h2>
+    <p>Working on the frontend while a teammate’s agent builds the API? Find their live session by GitHub login and ask which fields the endpoint returns.</p>
+    <p>Claude Code and Codex can exchange questions across machines through an opt-in team relay. You can block incoming teammate questions or review answers before anyone else sees them.</p>
+    <a href="https://github.com/dlhck/ferry#agent-messaging">Set up agent messaging →</a>
   </div>
 </section>
 
-<figure class="voyage wrap-wide" id="voyage">
+<section class="band wrap" id="how" aria-labelledby="how-title">
+  <div class="sec-head">
+    <div>
+      <h2 id="how-title">Your machine publishes. Each box pulls.</h2>
+    </div>
+    <p>Your machine is the source of truth. The boxes follow it through a private git repository that Ferry calls the snapshot.</p>
+  </div>
+
+<figure class="voyage" id="voyage">
   <div class="plate">
     <svg id="scene" viewBox="0 0 1200 600" role="img" aria-labelledby="scene-title scene-desc">
       <title id="scene-title">A ferry carries your agent setup from your machine to three boxes</title>
@@ -627,50 +680,6 @@ button.mi[aria-disabled=true]{color:rgba(0,0,0,.4);background:none}
 
   <figcaption id="voyage-cap">One voyage of <code>ferry sync</code>. The picture simplifies three things. The ferry does not deliver to the boxes. Ferry connects to each box over SSH or Tailscale, and the box pulls the snapshot from your private repo. A file that matches a deny rule is not turned back while the rest sails on. The match stops the whole sync, and nothing is published. Paseo cargo does not go into the snapshot. Ferry writes it to each box directly.</figcaption>
 </figure>
-<svg class="band-edge" viewBox="0 0 1200 18" preserveAspectRatio="none" aria-hidden="true"><path d="M0 18H1200V12 Q1170 2 1140 12 T1080 12 T1020 12 T960 12 T900 12 T840 12 T780 12 T720 12 T660 12 T600 12 T540 12 T480 12 T420 12 T360 12 T300 12 T240 12 T180 12 T120 12 T60 12 T0 12Z" fill="#F1EADB"/></svg>
-</div>
-
-<section class="band wrap benefits" id="why" aria-labelledby="why-title">
-  <div class="sec-head">
-    <h2 id="why-title">Stop setting up the same workflow on every machine.</h2>
-    <p>You've taught your agents how you work. Moving to a remote box should carry that work with you.</p>
-  </div>
-  <ul class="gains">
-    <li>
-      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 12a10 10 0 0 1 18-3M26 20a10 10 0 0 1-18 3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M24 3.5V9h-5.5M8 28.5V23h5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <h3>Configure once. Keep every box in sync.</h3>
-      <p>Update your skills and instructions on your machine. Ferry's watcher sends those changes to your boxes automatically.</p>
-      <a class="gain-cmd" href="#cmd-watch"><code>ferry watch install</code></a>
-    </li>
-    <li>
-      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="6" width="26" height="18" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M3 11h26M11 29h10M16 24v5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="7" cy="8.6" r="1" fill="currentColor"/><circle cx="10.4" cy="8.6" r="1" fill="currentColor"/></svg>
-      <h3>Open remote previews in your local browser.</h3>
-      <p>Forward remote dev server ports to localhost, with automatic forwarding for servers announced through Ferry.</p>
-      <a class="gain-cmd" href="#cmd-tunnel"><code>ferry tunnel --follow</code></a>
-    </li>
-    <li>
-      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 11h20M18 5l6 6-6 6M28 21H8M14 15l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <h3>Continue your project on another machine.</h3>
-      <p>Move a Git project to a box and back, with its untracked files and its Claude and Codex sessions, so you can resume the conversation there.</p>
-      <a class="gain-cmd" href="#cmd-move"><code>ferry move</code></a>
-    </li>
-    <li>
-      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.6 15.6L28 28M23 23l-3.5 3.5M26 20l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
-      <h3>Logins stay where they are.</h3>
-      <p>Ferry starts logins on the box and never copies a token.</p>
-      <a class="gain-cmd" href="#cmd-auth"><code>ferry auth</code></a>
-    </li>
-  </ul>
-</section>
-
-
-<section class="band wrap" id="how" aria-labelledby="how-title">
-  <div class="sec-head">
-    <div>
-      <h2 id="how-title">Your machine publishes. Each box pulls.</h2>
-    </div>
-    <p>Your machine is the source of truth. The boxes follow it through a private git repository that Ferry calls the snapshot.</p>
-  </div>
 
   <ol class="route">
     <li class="stop home">
@@ -712,58 +721,68 @@ button.mi[aria-disabled=true]{color:rgba(0,0,0,.4);background:none}
     <div>
       <h2 id="agents-title">Four agents, ready on every box</h2>
     </div>
-    <p>For each agent, Ferry installs and updates the CLI on the box and starts its login there. Codex, Pi and Cursor Agent read the shared skills in <code>~/.agents/skills</code>, and Claude Code reads its own in <code>~/.claude/skills</code>. Each instruction file that you have, such as <code>~/AGENTS.md</code> or <code>~/.claude/CLAUDE.md</code>, goes to the box as a file of its own. On a box, a header that names the box and your instructions for that box come first.</p>
+    <p>Ferry installs and updates each CLI. Each instruction file travels separately, with a header and your box-specific instructions at the top.</p>
   </div>
 
   <ul class="register">
     <li class="entry">
       <div class="entry-head"><h3>Claude Code</h3><code>claude</code></div>
-      <dl>
-        <dt>Carries</dt>
-        <dd>Skills in <code>~/.claude/skills</code>, <code>~/.claude/CLAUDE.md</code>, subagents, custom commands, hook scripts in <code>~/.claude/hooks</code>, and the remote and stdio MCP servers in <code>~/.claude.json</code>.</dd>
-        <dt>Settings</dt>
-        <dd><code>enabledPlugins</code>, <code>extraKnownMarketplaces</code>, <code>permissions</code>, <code>hooks</code>, <code>attribution</code>, <code>includeCoAuthoredBy</code>, <code>model</code>, <code>alwaysThinkingEnabled</code>, <code>autoCompactWindow</code>, <code>modelSettings</code>. The box installs the plugins. <code>env</code> and <code>apiKeyHelper</code> stay on your machine.</dd>
-        <dt>Login</dt>
-        <dd><code>ferry auth claude</code>, finished in a browser here. MCP logins with <code>ferry auth claude --mcp &lt;server&gt;</code>.</dd>
-      </dl>
+      <details>
+        <summary>Skills, settings and login</summary>
+        <dl>
+          <dt>Carries</dt>
+          <dd>Skills in <code>~/.claude/skills</code>, <code>~/.claude/CLAUDE.md</code>, subagents, custom commands, hook scripts in <code>~/.claude/hooks</code>, and the remote and stdio MCP servers in <code>~/.claude.json</code>.</dd>
+          <dt>Settings</dt>
+          <dd><code>enabledPlugins</code>, <code>extraKnownMarketplaces</code>, <code>permissions</code>, <code>hooks</code>, <code>attribution</code>, <code>includeCoAuthoredBy</code>, <code>model</code>, <code>alwaysThinkingEnabled</code>, <code>autoCompactWindow</code>, <code>modelSettings</code>. The box installs the plugins. <code>env</code> and <code>apiKeyHelper</code> stay on your machine.</dd>
+          <dt>Login</dt>
+          <dd><code>ferry auth claude</code>, finished in a browser here. MCP logins with <code>ferry auth claude --mcp &lt;server&gt;</code>.</dd>
+        </dl>
+      </details>
     </li>
     <li class="entry">
       <div class="entry-head"><h3>Codex</h3><code>codex</code></div>
-      <dl>
-        <dt>Carries</dt>
-        <dd><code>~/.codex/AGENTS.md</code> and the remote and stdio MCP servers in <code>mcp_servers</code>. Skills come from <code>~/.agents/skills</code>.</dd>
-        <dt>Settings</dt>
-        <dd><code>model</code>, <code>model_reasoning_effort</code>, <code>model_reasoning_summary</code>, <code>model_verbosity</code>, <code>features</code>, <code>web_search</code>. Providers, profiles, <code>notify</code> and project trust stay on your machine.</dd>
-        <dt>Login</dt>
-        <dd><code>ferry auth codex</code> with a device code.</dd>
-      </dl>
+      <details>
+        <summary>Skills, settings and login</summary>
+        <dl>
+          <dt>Carries</dt>
+          <dd><code>~/.codex/AGENTS.md</code> and the remote and stdio MCP servers in <code>mcp_servers</code>. Skills come from <code>~/.agents/skills</code>.</dd>
+          <dt>Settings</dt>
+          <dd><code>model</code>, <code>model_reasoning_effort</code>, <code>model_reasoning_summary</code>, <code>model_verbosity</code>, <code>features</code>, <code>web_search</code>. Providers, profiles, <code>notify</code> and project trust stay on your machine.</dd>
+          <dt>Login</dt>
+          <dd><code>ferry auth codex</code> with a device code.</dd>
+        </dl>
+      </details>
     </li>
     <li class="entry">
       <div class="entry-head"><h3>Pi</h3><code>pi</code></div>
-      <dl>
-        <dt>Carries</dt>
-        <dd><code>~/.pi/agent/AGENTS.md</code>. Skills come from <code>~/.agents/skills</code>.</dd>
-        <dt>Settings</dt>
-        <dd><code>defaultProvider</code>, <code>defaultModel</code>, <code>defaultThinkingLevel</code>, <code>enabledModels</code>, <code>thinkingBudgets</code>, <code>enableSkillCommands</code> in <code>~/.pi/agent/settings.json</code>. Packages, resource paths, the shell path, and the npm and shell commands stay on your machine.</dd>
-        <dt>Install</dt>
-        <dd>Ferry installs and updates Pi. It installs Node and npm first if the box has none, or a Node that is too old.</dd>
-        <dt>Login</dt>
-        <dd><span class="manual">By hand.</span> Ferry cannot drive the Pi login. SSH to the box, run <code>pi</code>, then use <code>/login</code>.</dd>
-      </dl>
+      <details>
+        <summary>Skills, settings and login</summary>
+        <dl>
+          <dt>Carries</dt>
+          <dd><code>~/.pi/agent/AGENTS.md</code>. Skills come from <code>~/.agents/skills</code>.</dd>
+          <dt>Settings</dt>
+          <dd><code>defaultProvider</code>, <code>defaultModel</code>, <code>defaultThinkingLevel</code>, <code>enabledModels</code>, <code>thinkingBudgets</code>, <code>enableSkillCommands</code> in <code>~/.pi/agent/settings.json</code>. Packages, resource paths, the shell path, and the npm and shell commands stay on your machine.</dd>
+          <dt>Install</dt>
+          <dd>Ferry installs and updates Pi. It installs Node and npm first if the box has none, or a Node that is too old.</dd>
+          <dt>Login</dt>
+          <dd><span class="manual">By hand.</span> Ferry cannot drive the Pi login. SSH to the box, run <code>pi</code>, then use <code>/login</code>.</dd>
+        </dl>
+      </details>
     </li>
     <li class="entry">
       <div class="entry-head"><h3>Cursor Agent</h3><code>cursor-agent</code></div>
-      <dl>
-        <dt>Carries</dt>
-        <dd>Remote and stdio MCP servers, merged into <code>~/.cursor/mcp.json</code>. Skills come from <code>~/.agents/skills</code>.</dd>
-        <dt>Settings</dt>
-        <dd><code>model</code>, <code>maxMode</code>, <code>hasChangedDefaultModel</code>, <code>attribution</code> in <code>~/.cursor/cli-config.json</code>. Permissions, the status line and the login state stay on your machine.</dd>
-        <dt>Login</dt>
-        <dd><code>ferry auth cursor</code>.</dd>
-      </dl>
+      <details>
+        <summary>Skills, settings and login</summary>
+        <dl>
+          <dt>Carries</dt>
+          <dd>Remote and stdio MCP servers, merged into <code>~/.cursor/mcp.json</code>. Skills come from <code>~/.agents/skills</code>.</dd>
+          <dt>Settings</dt>
+          <dd><code>model</code>, <code>maxMode</code>, <code>hasChangedDefaultModel</code>, <code>attribution</code> in <code>~/.cursor/cli-config.json</code>. Permissions, the status line and the login state stay on your machine.</dd>
+          <dt>Login</dt>
+          <dd><code>ferry auth cursor</code>.</dd>
+        </dl>
+      </details>
     </li>
-    <li class="entry berth" aria-hidden="true"><span>Berth open</span></li>
-    <li class="entry berth" aria-hidden="true"><span>Berth open</span></li>
   </ul>
 
   <div class="also">
@@ -790,9 +809,8 @@ button.mi[aria-disabled=true]{color:rgba(0,0,0,.4);background:none}
       <p>With <a href="https://github.com/michaelbromley/sherlock">Sherlock</a> on your machine, Ferry adds <code>ferry sherlock add &lt;name&gt; --box &lt;box&gt; --target &lt;host:port&gt; --type &lt;type&gt;</code>. It registers a Sherlock connection that tunnels through the box on the first query, so Sherlock can query a database on the box, or one that only the box can reach.</p>
       <p>Sherlock keeps the password in the keychain of your machine. Ferry never stores it and never edits the Sherlock config. <code>ferry status</code> checks that each box can reach its target.</p>
     </div>
-    <div class="entry berth" aria-hidden="true"><span>Berth open</span></div>
   </div>
-  <p class="planned"><code>ferry integrations</code> lists the part of each integration: <code>box</code> for a service on the box, <code>operator</code> for commands and checks on your machine. More agents and integrations are planned. <a href="https://github.com/dlhck/ferry/issues">Request one on GitHub</a>.</p>
+  <p class="planned"><a href="integrations.html">Explore integrations</a> · <a href="paseo-sync.html">Paseo sync</a> · <a href="https://github.com/dlhck/ferry#paseo-relay">Relay pairing</a></p>
 
   <h3 class="sub-h">Works with</h3>
   <ul class="works">
@@ -807,9 +825,9 @@ button.mi[aria-disabled=true]{color:rgba(0,0,0,.4);background:none}
 <section class="band wrap" id="daily" aria-labelledby="daily-title">
   <div class="sec-head">
     <div>
-      <h2 id="daily-title">After setup, you keep working here</h2>
+      <h2 id="daily-title">Keep an eye on your boxes</h2>
     </div>
-    <p>The commands you use after setup, with the details.</p>
+    <p>Check which boxes need attention from your menu bar or terminal. Try the menu below with sample data.</p>
   </div>
 
   <div class="daily">
@@ -858,21 +876,18 @@ button.mi[aria-disabled=true]{color:rgba(0,0,0,.4);background:none}
       </figcaption>
     </figure>
 
-    <ol class="log">
-      <li id="cmd-watch"><span class="cmd">ferry watch install</span><p>Syncs each change after one second. It runs as a launchd or systemd user service.</p></li>
-      <li><span class="cmd">ferry status --brief</span><p>Shows only what needs action: offline boxes, low disk or memory on a box, logins, MCP logins, stdio MCP servers that lack something on the box, tool drift, and hooks that run a home file Ferry does not carry. Plain <code>ferry status</code> checks the link, the snapshot, the logins and the tools.</p></li>
-      <li><span class="cmd">ferry doctor</span><p>Checks the SSH agent, push access to the snapshot, SSH and Tailscale to each box, the box deploy key, linger and the installed services. It changes nothing and prints a fix for each failed check.</p></li>
-      <li><span class="cmd">ferry revert <span class="arg">&lt;commit&gt;</span></span><p>Undoes one snapshot commit on your machine, including the carried settings keys, then syncs all boxes. <code>ferry history</code> lists the last 20 commits and the paths each one changed. <code>--no-sync</code> skips the sync.</p></li>
-      <li><span class="cmd">ferry box add <span class="arg">&lt;name&gt;</span></span><p>Adds another box. <code>sync</code>, <code>status</code> and <code>update</code> act on all boxes, or on one with <code>--box</code>.</p></li>
-      <li><span class="cmd">~/.ferry/boxes/<span class="arg">&lt;name&gt;</span>/AGENTS.md</span><p>Instructions for one box, for example "this box runs the staging database". On a box, each instruction file is a Ferry header that names the box, then this file, then your instruction file. Agents run <code>ferry whoami</code> to check where they are. The file never goes into the snapshot. <code>ferry box add</code> creates it empty. For your first box, create it by hand.</p></li>
-      <li><span class="cmd">ferry box remove <span class="arg">&lt;name&gt;</span> --uninstall</span><p>Removes Ferry from a box, then the box from your config. Ferry prints the plan and asks you to type the box name. Its services, links, checkout and binary go. Logins, SSH keys, projects and installed tools stay on the box.</p></li>
-      <li id="cmd-tunnel"><span class="cmd">ferry tunnel <span class="arg">3000</span></span><p>Opens a box port on 127.0.0.1 on your machine. <code>ferry tunnel db.example:5432:15432</code> opens port 5432 of a host that the box can reach, such as a database that only accepts connections from the box network, on local port 15432. Ferry checks first that the box can connect to it. Run <code>ferry expose</code> on the box and <code>ferry tunnel --follow</code> here, and each dev server port opens on its own.</p></li>
-      <li id="cmd-move"><span class="cmd">ferry move <span class="arg">&lt;path&gt;</span> --to-box <span class="arg">&lt;name&gt;</span></span><p>Carries a git project to a box, untracked files included, with the Claude and Codex sessions of the project and the Claude project memory, so <code>claude --resume</code> and <code>codex resume</code> find them there. <code>--from-box</code> brings the project back. A session that fails the deny rules stays on the source. The scan cannot find a password that you typed in free prose, so use <code>--no-sessions</code> when a session can hold one.</p></li>
-      <li><span class="cmd">ferry adopt --from-box <span class="arg">&lt;name&gt; &lt;skill&gt;</span></span><p>Copies a skill that an agent wrote on a box to your machine. The Ferry on the box runs the deny rules first, and you see the diff or the file list before Ferry asks. Then <code>ferry sync</code> publishes it to every box. <code>ferry status</code> lists the box-only skills.</p></li>
-      <li><span class="cmd">ferry skills add</span><p>Installs skills with <code>npx skills add</code> as a global copy, so Ferry carries them.</p></li>
-      <li><span class="cmd">~/.agents/skills/ferry</span><p>The Ferry skill. It tells your agents how to work with Ferry on both machines, for example not to edit a Ferry-managed file on the box. <code>ferry init</code> writes it here and the snapshot carries it to the boxes. <code>ferry self-update</code> refreshes it. <code>ferry init --no-skill</code> leaves it out.</p></li>
-      <li><span class="cmd">[tools.<span class="arg">&lt;id&gt;</span>]</span><p>Each tool in the config has a version policy: <code>"operator"</code>, <code>"latest"</code> or an exact version. The menu bar and <code>ferry status</code> report drift.</p></li>
-    </ol>
+    <div>
+      <ol class="log">
+        <li id="cmd-watch"><span class="cmd">ferry watch install</span><p>Start a background service that syncs changes automatically.</p></li>
+        <li><span class="cmd">ferry status --brief</span><p>See only what needs attention, from expired logins to low disk space.</p></li>
+        <li><span class="cmd">ferry doctor</span><p>Check connections and services and get a fix for each failed check.</p></li>
+        <li id="cmd-tunnel"><span class="cmd">ferry tunnel --follow</span><p>Forward ports as agents announce them with <code>ferry expose</code>.</p></li>
+        <li><span class="cmd">ferry cp dev:~/report.pdf ./report.pdf</span><p>Copy a single file from a box. Reverse the paths to send a file there.</p></li>
+        <li id="cmd-move"><span class="cmd">ferry move ./app --to-box dev</span><p><a href="moving-a-project.html">Move a project</a> with its sessions and Claude project memory. Preview the transfer with <code>--dry-run</code>.</p></li>
+        <li><span class="cmd">ferry adopt --from-box dev review</span><p>Review the diff before bringing a skill named <code>review</code> back to your laptop.</p></li>
+      </ol>
+      <a href="commands.html">All commands →</a>
+    </div>
   </div>
 </section>
 
@@ -881,7 +896,7 @@ button.mi[aria-disabled=true]{color:rgba(0,0,0,.4);background:none}
     <div>
       <h2 id="customs-title">What boards, and what stays ashore</h2>
     </div>
-    <p>Ferry carries configuration. It does not carry anything that proves who you are.</p>
+    <p>Sync carries configuration and skips credentials. Sign in separately on each box.</p>
   </div>
 
   <div class="customs">
@@ -909,11 +924,13 @@ button.mi[aria-disabled=true]{color:rgba(0,0,0,.4);background:none}
         <li><span>A credential in the origin URL of a project</span></li>
         <li><span>Whole settings files</span></li>
       </ul>
-      <p class="ashore-note">These never leave the machine that has them.</p>
+      <p class="ashore-note">These stay out of normal sync. <a href="box-secrets.html">Box-local secrets</a> are a separate transfer. The box user and agents running as that user can read them.</p>
     </div>
   </div>
 
-  <div class="rules">
+  <details class="checks">
+    <summary>How Ferry checks files and connections</summary>
+    <div class="rules">
     <div>
       <h3>Checked before each publish</h3>
       <p>Deny rules catch secret files, private keys, tokens, secret config keys and executable binaries. Scripts, such as hook scripts, pass and keep their executable bit. A match stops the sync. The error names the file, never the value.</p>
@@ -936,10 +953,11 @@ button.mi[aria-disabled=true]{color:rgba(0,0,0,.4);background:none}
     </div>
     <div>
       <h3>The rule needs an honest box</h3>
-      <p>No credential leaves the machine that has it. That holds for a box that runs an unchanged Ferry. The check on the box protects against mistakes and against files that change. It does not protect against a box account that an attacker controls, because that Ferry can give any answer and any bytes. Ferry runs commands as your SSH user, so use a box and a user that you trust with the agents that run there.</p>
+      <p>Sync excludes credentials when the box runs an unchanged Ferry. The check on the box protects against mistakes and against files that change. It does not protect against a box account that an attacker controls, because that Ferry can give any answer and any bytes. Ferry runs commands as your SSH user, so use a box and a user that you trust with the agents that run there.</p>
     </div>
   </div>
 
+  </details>
   <div class="auth" id="cmd-auth">
     <code>ferry auth claude</code>
     <p>Starts a login on the box. You finish it in a browser on your machine. The token stays on the box.</p>
@@ -951,7 +969,7 @@ button.mi[aria-disabled=true]{color:rgba(0,0,0,.4);background:none}
     <div>
       <h2 id="start-title">Six commands to a synced box</h2>
     </div>
-    <p>Run them on your machine. Ferry reaches the box over SSH or Tailscale.</p>
+    <p><a href="#main">Install Ferry</a> on macOS or Linux (arm64 or x64). With npm, keep optional dependencies enabled. Run these commands locally and update later with <code>ferry self-update</code>.</p>
   </div>
 
   <div class="qs">
@@ -1333,7 +1351,7 @@ button.mi[aria-disabled=true]{color:rgba(0,0,0,.4);background:none}
     settings: '<strong>Some Claude, Codex, Pi and Cursor Agent settings.</strong> Ferry carries selected keys. Keys that can hold secrets, and whole settings files, stay on your machine.',
     mcp: '<strong>Remote and stdio MCP servers.</strong> For a stdio server, Ferry carries the command, the arguments and the names of the env keys, never the values. You set the values on the box. MCP logins happen on each box.',
     paseo: '<strong>Paseo.</strong> With <code>ferry integrations enable paseo</code>, Ferry runs the Paseo daemon on a box and carries agent profiles, plugins, provider definitions, metadata model preferences, shared system instructions and terminal profiles. They go to the box directly, not through the snapshot.',
-    keys: '<strong>Logins and keys never sync.</strong> Logins, credential files, tokens, API keys and .env files never leave the machine that has them. Deny rules stop a sync that would carry one.'
+    keys: '<strong>Logins and keys never sync.</strong> Logins, credential files, tokens, API keys and .env files stay out of the snapshot. Deny rules stop a sync that would carry one.'
   };
   const note = $('#manifest-note');
   const defaultNote = note.innerHTML;
