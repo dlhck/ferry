@@ -14,6 +14,7 @@ import type { Clock } from "./store.ts";
 const MIGRATIONS: readonly string[] = [
   schemaV1,
   "ALTER TABLE owners ADD COLUMN questions TEXT NOT NULL DEFAULT 'allow' CHECK (questions IN ('allow','block'))",
+  "ALTER TABLE owners ADD COLUMN answers TEXT NOT NULL DEFAULT 'allow' CHECK (answers IN ('allow','review'))",
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

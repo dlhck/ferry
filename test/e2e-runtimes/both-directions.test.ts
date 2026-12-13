@@ -69,4 +69,32 @@ describe.skipIf(!ready)(e2eTitle("real runtimes: both directions"), () => {
   caseTest("Codex to idle Claude", ["claude", "codex"], () => e2e, () => exchange(codex, claude, false));
   caseTest("Claude to busy Codex", ["claude", "codex"], () => e2e, () => exchange(claude, codex, true));
   caseTest("Codex to busy Claude", ["claude", "codex"], () => e2e, () => exchange(codex, claude, true));
+
+  caseTest("the owner reviews a Codex answer to Claude", ["claude", "codex"], () => e2e, async () => {
+    const owner = e2e.stack.participant(codex.login).http;
+    await waitFor(async () => (await codex.peer())?.activity === "idle", { timeoutMs: 120_000, what: "idle Codex" });
+    expect((await owner.post("/v1/me/answers", { mode: "review" })).status).toBe(200);
+    try {
+      const sent = await claude.tool("ferry_send", {
+        conversation, kind: "request", to: codex.address, body: "Which branch is checked out? Prepare the answer for owner review.",
+      });
+      expect(sent.ok).toBe(true);
+      const id = sent.result!.message.id as string;
+      await waitFor(async () => (await requestOutcome(e2e, claude, id)).request.message.request?.status === "acknowledged", {
+        timeoutMs: 180_000, what: "Codex to acknowledge the question",
+      });
+      const draft = await codex.tool("ferry_send", { conversation, kind: "answer", body: "Unreviewed draft", answers: id, generation: 1 });
+      expect(draft.ok).toBe(false);
+      expect((await requestOutcome(e2e, claude, id)).answer).toBeNull();
+      const body = "The owner confirmed the checkout.";
+      expect((await owner.post(`/v1/requests/${id}/answer`, { generation: 1, body })).status).toBe(201);
+      const answer = await waitFor(async () => {
+        const { answer } = await requestOutcome(e2e, claude, id);
+        return answer?.receipts.some((receipt) => receipt.state === "delivered" || receipt.state === "acknowledged") ? answer : null;
+      }, { timeoutMs: 120_000, what: "the reviewed answer at Claude" });
+      expect(answer.message).toMatchObject({ answers: id, body });
+    } finally {
+      await owner.post("/v1/me/answers", { mode: "allow" });
+    }
+  });
 });

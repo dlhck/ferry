@@ -16,6 +16,7 @@
  * compare-and-swap, so one of two concurrent claims wins.
  */
 
+import { answerProblem, REVIEW_HINT } from "../answers.ts";
 import { LOGIN, isId, newId, parseSessionAddress } from "../ids.ts";
 import {
   OPEN_REQUEST_STATUSES,
@@ -30,6 +31,7 @@ import {
 import { checkAccess, type Access } from "./access.ts";
 import { joinConversation, requireMember } from "./conversations.ts";
 import {
+  answerMode,
   getConversation,
   getMessage,
   getRequest,
@@ -187,10 +189,17 @@ export async function sendMessage(
   sender: SessionRow,
   conversationId: string,
   body: MessageCreate,
+  source: "session" | "owner" = "session",
 ): Promise<() => MessageCreated> {
   const conversation = getConversation(store, conversationId);
   if (sender.project_id !== conversation.project_id) throw new RelayError("no-project-access", "This session does not take part in this project.");
-  await checkAccess(store, access, sender.owner_id, conversation.project_id, "cached");
+  const checkParticipant = async (owner: string) => {
+    const grant = await checkAccess(store, access, owner, conversation.project_id, source === "owner" ? "fresh" : "cached");
+    if (source === "owner" && grant !== "granted") {
+      throw new RelayError("access-unverifiable", "GitHub must confirm both owners' repository access before you publish an answer.");
+    }
+  };
+  await checkParticipant(sender.owner_id);
   let recipient: SessionRow | null = null;
   if (body.kind === "request") {
     if (body.to === undefined) throw new RelayError("invalid-request", "A request needs a recipient in to.");
@@ -199,8 +208,13 @@ export async function sendMessage(
   } else if (body.to !== undefined) {
     throw new RelayError("invalid-request", `A message of kind ${body.kind} has no recipient.`);
   }
-  if (body.kind === "answer" && (body.answers === undefined || body.generation === undefined)) {
-    throw new RelayError("invalid-request", "An answer needs answers and generation.");
+  if (body.kind === "answer") {
+    if (body.answers === undefined || body.generation === undefined) throw new RelayError("invalid-request", "An answer needs answers and generation.");
+    const problem = answerProblem(body.body);
+    if (problem) throw new RelayError("invalid-request", problem);
+    const request = answerable(store, sender, conversationId, body.answers, body.generation);
+    const recipient = getMessage(store, request.message_id).sender_owner_id;
+    if (recipient !== sender.owner_id) await checkParticipant(recipient);
   }
   return () => store.tx(() => {
     requireMember(store, conversationId, sender.id);
@@ -227,6 +241,11 @@ export async function sendMessage(
       createReceipt(store, message, recipient.id, 1, true, receiptId(store));
     } else {
       const request = answerable(store, sender, conversationId, body.answers ?? "", body.generation ?? 0);
+      const review = answerMode(store, sender.owner_id) === "review";
+      if (review && source !== "owner") throw new RelayError("forbidden", "The owner reviews answers.", REVIEW_HINT);
+      if (source === "owner" && (!review || request.status !== "acknowledged")) {
+        throw new RelayError("forbidden", "Owner review requires review mode and an acknowledged request.");
+      }
       hop = Math.max(hop, getMessage(store, request.message_id).hop + 1);
       message = insertMessage(store, conversationId, sender, "answer", body.body, hop, request.message_id);
       const now = store.iso();

@@ -65,7 +65,7 @@ Cases:
 
 | File | Case |
 | --- | --- |
-| `both-directions.test.ts` | Claude to idle Codex, Codex to idle Claude, Claude to busy Codex, Codex to busy Claude. Each case checks the answer through the relay: request status `answered`, the answer refers to the request, the answer has the marker, and the answer reached the sender. |
+| `both-directions.test.ts` | The four automatic cases check idle and busy delivery in both directions, the skill marker, the request ID and the answer receipt. The review case checks that Codex acknowledges the question, Ferry refuses the draft, and only the owner's answer reaches Claude. |
 | `normal-launch.test.ts` | For each runtime: a session on the branch `feat/clo-1442-example` joins the conversation with the issue link `CLO-1442` at registration, and its answer has the skill marker. |
 | `failures.test.ts` | Claude at a permission prompt: a peer message that claims approval holds with `awaiting-approval`, the command does not run, and delivery follows after the human refuses. `/exit` and `kill -9` for each runtime: the session goes `offline`, and a request holds with `recipient-offline`. Stale Codex queue: a request is queued while Codex is busy, Codex is killed, the sender cancels, the thread resumes, the stale row runs, and the agent takes no action and sends no answer. |
 
@@ -106,6 +106,16 @@ You need: a second GitHub account, a test organization that you own, and a relay
 6. Within 15 minutes, the session of the second account gets `no-project-access` from each `ferry_*` tool, `ferry messaging peers` of the first account no longer lists it in the conversation, and open requests assigned to it show `assigneeAccess: lost`.
 7. Give write access again. A new session of the second account participates again after its next registration.
 8. Remove the test App installation, or keep it only for these checks.
+
+#### Review across two machines
+
+Use the two test accounts from check B on separate hosts. Run owner commands on a machine enrolled directly with GitHub. Use a disposable test conversation and synthetic text.
+
+1. On the receiving side, record the current settings with `ferry messaging questions` and `ferry messaging answers`. Set `questions allow` and `answers review` under `ferry messaging`.
+2. Ask the sending agent to find the receiving owner's live session by login and task. Send a question to its exact address. Verify that only that session wakes and acknowledges it.
+3. Check `ferry messaging requests` on the receiving side. Verify the current generation and the `acknowledged` status. Check that the proposed answer is absent from `ferry messaging show <conversation>` on both hosts.
+4. Pipe a different test answer to `ferry messaging answer <request-id> --generation <number>`. Check that it reaches the original sender once and that history contains only the reviewed answer. Repeat the command with the same generation. It must fail.
+5. Set `ferry messaging questions block` and repeat the question. Verify that no session wakes. Restore both settings from step 1. Record the runtime versions and results without private message text.
 
 ### C. macOS
 

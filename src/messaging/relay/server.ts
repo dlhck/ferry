@@ -41,8 +41,10 @@ import {
   SessionRegister,
   SessionUpdate,
   errorBody,
+  int,
   object,
   oneOf,
+  str,
   validate,
   type EnrollPolled,
   type RelayEvent,
@@ -52,8 +54,11 @@ import { checkAccess, getProject, recheckGrants, resolveProject, type Access, ty
 import { backupStore } from "./backup.ts";
 import { constraintAction, createConstraint, listConstraints } from "./constraints.ts";
 import {
+  answerMode,
   getConversation,
   getMessage,
+  getRequest,
+  getSession,
   joinContext,
   messageView,
   messagesPage,
@@ -199,6 +204,11 @@ export function createRelay(store: Store, options: RelayOptions): Relay {
     if (call.device === null) throw new RelayError("unauthenticated", "This call needs a device credential.");
     return call.device;
   };
+  const directOwner = (call: Call): string => {
+    const own = device(call);
+    if (own.created_by_device_id !== null) throw new RelayError("forbidden", "Use a machine enrolled directly with GitHub to review answers.");
+    return own.owner_id;
+  };
   const session = (call: Call, sessionId: unknown): SessionRow => {
     if (typeof sessionId !== "string" || !isId("session", sessionId)) throw new RelayError("invalid-request", "sessionId is missing or not valid.");
     return ownSession(store, device(call), sessionId);
@@ -256,6 +266,48 @@ export function createRelay(store: Store, options: RelayOptions): Relay {
       handler: (call) => {
         const { mode } = parse(object({ mode: oneOf("allow", "block") }), call.body);
         return { status: 200, apply: () => setQuestionMode(store, device(call).owner_id, mode) };
+      },
+    },
+    {
+      method: "GET",
+      pattern: /^\/v1\/me\/answers$/,
+      auth: true,
+      handler: (call) => reply(200, { mode: answerMode(store, device(call).owner_id) }),
+    },
+    {
+      method: "POST",
+      pattern: /^\/v1\/me\/answers$/,
+      auth: true,
+      handler: (call) => {
+        const owner = directOwner(call);
+        const { mode } = parse(object({ mode: oneOf("allow", "review") }), call.body);
+        return {
+          status: 200,
+          apply: () => {
+            store.db.query("UPDATE owners SET answers = ? WHERE id = ?").run(mode, owner);
+            return { mode };
+          },
+        };
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/v1\/requests\/([^/]+)\/answer$/,
+      auth: true,
+      handler: async (call) => {
+        const owner = directOwner(call);
+        const { generation, body } = parse(object({ generation: int({ min: 1 }), body: str({ min: 1, maxBytes: LIMITS.bodyBytes }) }), call.body);
+        const id = call.params[0] ?? "";
+        const request = getRequest(store, id);
+        const assignee = request && getSession(store, request.assignee_session_id);
+        if (!assignee || assignee.owner_id !== owner || assignee.state === "retired") {
+          throw new RelayError("forbidden", "No active assignment for this owner.");
+        }
+        const conversation = getMessage(store, id).conversation_id;
+        const apply = await sendMessage(store, access, assignee, conversation, {
+          sessionId: assignee.id, kind: "answer", body, answers: id, generation,
+        }, "owner");
+        return { status: 201, apply };
       },
     },
     { method: "POST", pattern: /^\/v1\/enroll\/start$/, auth: false, handler: (call) => enrollStart(parse(EnrollStart, call.body)) },
