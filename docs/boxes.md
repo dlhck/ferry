@@ -366,4 +366,6 @@ With and without `--uninstall`, Ferry stops and removes the tunnel user service 
 
 ### Locks
 
-With `--uninstall`, Ferry holds the sync lock of the box from before it connects until the box is out of the config. During that time, a sync that includes the box fails with `sync-busy`, also a sync of `ferry watch`. The watch syncs again later. When a sync for the box runs, the command fails with `sync-busy` and changes nothing. `ferry update`, `ferry install`, `ferry move`, and `ferry integrations enable|disable` hold the same lock for each box that they change.
+With `--uninstall`, Ferry holds the sync lock of the box from before it connects until the box is out of the config. During that time, a sync that includes the box fails with `sync-busy`, also a sync of `ferry watch`. The watch syncs again later. When a sync for the box runs, the command fails with `sync-busy` and changes nothing. `ferry update`, `ferry install`, `ferry move`, and `ferry integrations enable|disable` hold the same lock for each box that they change. `ferry update` skips a box whose lock is busy, or that left the config during the update. The other commands fail for such a box and do not change it.
+
+A sync that started before the removal, and that still publishes the snapshot, reads the config again when it has the lock. It skips the removed box with the warning `box <name> left the config during the sync` and does not connect to it.
