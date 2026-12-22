@@ -315,29 +315,44 @@ function planInspection(
   }
 
   /**
-   * Remove the link of an instruction file that Apply does not link. Earlier
+   * The target of an instruction file that is a link of Ferry, or null. Earlier
    * Ferry versions linked each instruction file to the store copy of
    * `~/AGENTS.md` or to its generated box file, so those links are Ferry's too.
    */
-  const removeInstructionLink = (harness: string, file: string): void => {
-    const path = joinPath(targetHome, file);
-    const state = inspection.paths.get(path);
+  const ferryInstructionLink = (file: string): string | null => {
+    const state = inspection.paths.get(joinPath(targetHome, file));
     const targets = [
       instructionTarget(file),
       joinPath(checkout, instructionStorePath(file)),
       joinPath(checkout, "AGENTS.md"),
       joinPath(targetHome, BOX_INSTRUCTIONS),
     ];
-    if (state?.kind === "symlink" && targets.includes(state.resolvedLink)) {
-      actions.push({ kind: "delete-managed-link", harness, path, expectedTarget: state.resolvedLink });
+    return state?.kind === "symlink" && targets.includes(state.resolvedLink) ? state.resolvedLink : null;
+  };
+
+  /** Remove the link of an instruction file that Apply does not link. */
+  const removeInstructionLink = (harness: string, file: string): void => {
+    const expectedTarget = ferryInstructionLink(file);
+    if (expectedTarget !== null) {
+      actions.push({ kind: "delete-managed-link", harness, path: joinPath(targetHome, file), expectedTarget });
     }
   };
 
-  // Each instruction file links to its own source, and only when the checkout has it.
+  /**
+   * True when an instruction file without a source of its own links to the file
+   * of `~/AGENTS.md`. A file or a link that the user made at the path stays.
+   */
+  const linksShared = (harness: HarnessDescriptor, file: string): boolean =>
+    harness.sharedInstructions === true &&
+    inspection.instructionSources.has(joinPath(checkout, "AGENTS.md")) &&
+    ((inspection.paths.get(joinPath(targetHome, file)) ?? { kind: "missing" }).kind === "missing" || ferryInstructionLink(file) !== null);
+
+  // Each instruction file links to its own source when the checkout has it, else to the file of ~/AGENTS.md when the harness needs it.
   for (const harness of harnesses) {
     const file = harness.instructionFile;
     if (!file) continue;
-    if (!inspection.instructionSources.has(joinPath(checkout, instructionStorePath(file)))) {
+    const own = inspection.instructionSources.has(joinPath(checkout, instructionStorePath(file)));
+    if (!own && !linksShared(harness, file)) {
       removeInstructionLink(harness.name, file);
       continue;
     }
@@ -345,7 +360,7 @@ function planInspection(
     planLink(
       harness.name,
       joinPath(targetHome, file),
-      instructionTarget(file),
+      instructionTarget(own ? file : "AGENTS.md"),
       force,
       joinPath(backupDirectory(joinPath, targetHome, timestamp, harness.id), nameOf(file)),
       inspection,

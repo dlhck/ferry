@@ -1691,7 +1691,8 @@ function hasKey(value: unknown, key: string): boolean {
  * Read each instruction file of `harnesses` that exists. A file other than
  * `~/AGENTS.md` that resolves to `~/AGENTS.md` or to its store copy is a link,
  * not a file of its own, so it is not read. Earlier Ferry versions made such
- * links, and a box must not load the same text two times.
+ * links, and a box must not load the same text two times. Apply links the file
+ * of a harness with `sharedInstructions` to the file of `~/AGENTS.md`.
  */
 function readInstructions(
   home: string,
@@ -1749,7 +1750,7 @@ function identify(
   const hash = createHash("sha256");
   for (const harness of harnesses) {
     hash.update(
-      `harness:${harness.id}:${harness.skillRoot ?? "none"}:${harness.instructionFile ?? "none"}:${(harness.extraRoots ?? []).join(",")}\n`,
+      `harness:${harness.id}:${harness.skillRoot ?? "none"}:${harness.instructionFile ?? "none"}:${(harness.extraRoots ?? []).join(",")}${harness.sharedInstructions ? ":shared-instructions" : ""}\n`,
     );
   }
   for (const skill of skills) hash.update(`skill:${skill.name}:${contentKey(skill.files)}\n`);

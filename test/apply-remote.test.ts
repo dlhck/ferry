@@ -342,6 +342,35 @@ describe("remote apply of the box instructions", () => {
     expect(plan.managed.instructionFiles).not.toContain(".claude/CLAUDE.md");
   });
 
+  test("links the Codex file to the generated file of AGENTS.md while the snapshot has no Codex file", async () => {
+    const root = makeRoot("remote-box-codex");
+    const checkout = makeCheckout(root, ["unslop"]);
+    const home = join(root, "home");
+    const codex = join(home, ".codex", "AGENTS.md");
+    const own = join(checkout, "instructions", ".codex", "AGENTS.md");
+    const input = { checkout, targetHome: home, harnesses: BUILTIN_HARNESSES, link: new ShellLink(root) };
+    writeBoxFiles(home);
+    await apply(input);
+    expect(readFileSync(codex, "utf8")).toBe("box header\n\ninstructions of .codex/AGENTS.md");
+
+    // The operator removes the Codex file, so the link to its generated file moves.
+    rmSync(own);
+    const plan = await apply(input);
+    expect(readFileSync(codex, "utf8")).toBe("box header\n\ninstructions of AGENTS.md");
+    expect(plan.managed.instructionFiles).toContain(".codex/AGENTS.md");
+
+    // Ferry 0.13.0 removed the link.
+    rmSync(codex);
+    await apply(input);
+    expect(readFileSync(codex, "utf8")).toBe("box header\n\ninstructions of AGENTS.md");
+    expect((await apply(input)).actions).toEqual([]);
+
+    // The operator adds a Codex file again.
+    write(own, "instructions of .codex/AGENTS.md");
+    await apply(input);
+    expect(readFileSync(codex, "utf8")).toBe("box header\n\ninstructions of .codex/AGENTS.md");
+  });
+
   test("an off harness also removes an instruction link into the checkout", async () => {
     const root = makeRoot("remote-box-off-old");
     const checkout = makeCheckout(root, ["unslop"]);

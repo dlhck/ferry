@@ -59,6 +59,21 @@ describe("ferry uninstall", () => {
     expect(findBackups(home)).toEqual([]);
   });
 
+  test("links the missing Codex file to the shared instructions at init and removes the link at uninstall", async () => {
+    const home = makeHome();
+    write(join(home, "AGENTS.md"), "original instructions\n");
+    mkdirSync(join(home, ".codex"));
+
+    await runInit(initInput(home), initDependencies(home));
+
+    expect(realpathSync(join(home, ".codex/AGENTS.md"))).toBe(join(home, ".ferry/store/AGENTS.md"));
+
+    runUninstall({ home, harnesses: BUILTIN_HARNESSES });
+
+    expect(readdirSync(join(home, ".codex"))).toEqual([]);
+    expect(readFileSync(join(home, "AGENTS.md"), "utf8")).toBe("original instructions\n");
+  });
+
   test("links the Claude agents root at init and restores it at uninstall", async () => {
     const home = makeHome();
     write(join(home, ".claude/agents/reviewer.md"), "review agent\n");

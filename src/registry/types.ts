@@ -25,6 +25,14 @@ export type HarnessDescriptor = {
   /** Instruction file the harness reads, such as `.claude/CLAUDE.md`. */
   readonly instructionFile?: string;
   /**
+   * True when the harness does not load `~/AGENTS.md` for a project below the
+   * home. Without an instruction file of its own, `instructionFile` then links
+   * to the file of `~/AGENTS.md`. A harness that loads each `AGENTS.md` above
+   * the project must not set this, because it would load the text two times.
+   * Only a builtin descriptor sets this.
+   */
+  readonly sharedInstructions?: boolean;
+  /**
    * Directories ferry carries whole, such as `.claude/agents`. Each one links
    * to one store directory. Only a builtin descriptor sets them.
    */

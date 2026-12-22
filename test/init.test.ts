@@ -83,6 +83,7 @@ describe("ferry init", () => {
     write(join(home, ".agents/skills/tdd/SKILL.md"), "test first\n");
     write(join(home, "AGENTS.md"), "Keep changes small.\n");
     write(join(home, ".claude/commands/ship.md"), "ship\n");
+    mkdirSync(join(home, ".codex"));
     const before = realpathSync(join(home, ".agents/skills/tdd"));
     const { calls, deps } = dependencies(home);
 
@@ -122,6 +123,12 @@ describe("ferry init", () => {
     expect(result.plan.links.some((link) => link.path.includes(".codex/skills"))).toBe(false);
     // The home has no CLAUDE.md, so init does not link one to AGENTS.md.
     expect(result.plan.links.some((link) => link.path === join(home, ".claude/CLAUDE.md"))).toBe(false);
+    // Codex does not load ~/AGENTS.md, so its missing file links there.
+    expect(result.plan.links).toContainEqual({
+      harness: "Codex",
+      path: join(home, ".codex/AGENTS.md"),
+      target: join(home, ".ferry/store/AGENTS.md"),
+    });
     expect(result.plan.links).toContainEqual({
       harness: "Claude",
       path: join(home, ".claude/commands"),

@@ -837,6 +837,9 @@ Ferry carries each instruction file that this machine has, such as
 ~/AGENTS.md or ~/.claude/CLAUDE.md, as a file of its own. A box gets only the
 instruction files that this machine has. An instruction file that is a link
 to ~/AGENTS.md is not a file of its own, so Ferry does not carry it.
+Codex does not load ~/AGENTS.md for a project below the home. When this machine
+has no separate ~/.codex/AGENTS.md, sync links that path to the instructions of
+~/AGENTS.md, on each box and on this machine.
 
 For each instruction file, sync writes a file below ~/.ferry/box on each box
 from three parts: the Ferry header, then ~/.ferry/boxes/<name>/AGENTS.md of

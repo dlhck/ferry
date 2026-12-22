@@ -244,7 +244,7 @@ describe("the managed paths in the identity file", () => {
       name: "fsn1",
       boxInstructions: false,
       managedPaths: {
-        instructionFiles: ["AGENTS.md", ".claude/CLAUDE.md"],
+        instructionFiles: ["AGENTS.md", ".claude/CLAUDE.md", ".codex/AGENTS.md"],
         skillRoots: [".agents/skills", ".claude/skills"],
         roots: [".claude/agents"],
       },
@@ -327,6 +327,7 @@ describe("ferry whoami", () => {
       "Managed paths:",
       "  ~/AGENTS.md",
       "  ~/.claude/CLAUDE.md",
+      "  ~/.codex/AGENTS.md",
       "  ~/.agents/skills/<skill>",
       "  ~/.claude/skills/<skill>",
       "  ~/.claude/agents",
@@ -336,10 +337,10 @@ describe("ferry whoami", () => {
     for (const path of ["AGENTS.md", ".claude/CLAUDE.md", ".agents/skills/unslop", ".claude/skills/unslop", ".claude/agents"]) {
       expect(existsSync(join(home, path))).toBe(true);
     }
-    // Each instruction file has its own text. The operator machine has no Codex file, so the box has none.
+    // Each instruction file has its own text. The operator machine has no Codex file, so Codex gets the text of ~/AGENTS.md.
     expect(readFileSync(join(home, ".claude", "CLAUDE.md"), "utf8")).toBe(`${boxInstructionsHeader("fsn1")}\n\nclaude\n`);
     expect(readFileSync(join(home, "AGENTS.md"), "utf8")).toBe(`${boxInstructionsHeader("fsn1")}\n\nshared\n`);
-    expect(existsSync(join(home, ".codex", "AGENTS.md"))).toBe(false);
+    expect(readFileSync(join(home, ".codex", "AGENTS.md"), "utf8")).toBe(`${boxInstructionsHeader("fsn1")}\n\nshared\n`);
   });
 
   test("a box lists the paths of a custom harness of the operator config", async () => {
@@ -353,6 +354,7 @@ describe("ferry whoami", () => {
       "Managed paths:",
       "  ~/AGENTS.md",
       "  ~/.claude/CLAUDE.md",
+      "  ~/.codex/AGENTS.md",
       "  ~/.agents/skills/<skill>",
       "  ~/.claude/skills/<skill>",
       "  ~/.config/opencode/skills/<skill>",
@@ -383,7 +385,7 @@ describe("ferry whoami", () => {
           },
         ],
         managedPaths: {
-          instructionFiles: ["~/AGENTS.md", "~/.claude/CLAUDE.md"],
+          instructionFiles: ["~/AGENTS.md", "~/.claude/CLAUDE.md", "~/.codex/AGENTS.md"],
           skillRoots: ["~/.agents/skills", "~/.claude/skills", "~/.config/opencode/skills"],
           roots: ["~/.claude/agents", "~/.config/opencode/commands"],
         },

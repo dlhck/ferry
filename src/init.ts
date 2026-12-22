@@ -2,8 +2,8 @@
 
 import { createHash } from "node:crypto";
 import { hostname, homedir } from "node:os";
-import { existsSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, lstatSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { commitApply, planApply, type ApplyPlan } from "./apply.ts";
 import { BOX_SNAPSHOT_KEY, resolveTargetBox, snapshotGit } from "./boxes.ts";
 import { installBundledSkill, SKILL_RELATIVE_PATH } from "./bundled-skill.ts";
@@ -267,7 +267,10 @@ export async function runInit(
   const applyInput = {
     checkout: store.path,
     targetHome: home,
-    harnesses: input.harnesses,
+    // Without its directory, the harness is not on this machine, so init makes no link to ~/AGENTS.md there.
+    harnesses: input.harnesses.map((harness) =>
+      harness.sharedInstructions && !hasInstructionDirectory(home, harness) ? { ...harness, sharedInstructions: false } : harness,
+    ),
     force: true as const,
   };
   await step(progress, "Linking managed paths", () => {
@@ -447,6 +450,14 @@ function makeInitPlan(
         path: join(home, file),
         target: join(localCheckout, instructionStorePath(file)),
       });
+    } else if (
+      file &&
+      harness.sharedInstructions &&
+      hasInstructionDirectory(home, harness) &&
+      seed.instructions.some((instructions) => instructions.path === "AGENTS.md") &&
+      !lstatSync(join(home, file), { throwIfNoEntry: false })
+    ) {
+      links.push({ harness: harness.name, path: join(home, file), target: join(localCheckout, "AGENTS.md") });
     }
   }
   const seedRoots = new Set(seed.roots.map((root) => root.path));
@@ -471,6 +482,10 @@ function makeInitPlan(
     instructions: seed.instructions.map((instructions) => instructions.path),
     links,
   };
+}
+
+function hasInstructionDirectory(home: string, harness: HarnessDescriptor): boolean {
+  return harness.instructionFile !== undefined && existsSync(dirname(join(home, harness.instructionFile)));
 }
 
 function mergeValues(
