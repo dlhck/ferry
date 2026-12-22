@@ -286,6 +286,8 @@ A box gets only the instruction files that the operator machine has, such as `~/
 2. The per-box instructions, from `~/.ferry/boxes/<name>/AGENTS.md` on the operator machine. Only the box `<name>` gets them. A missing or empty file adds nothing.
 3. The instruction file of the operator machine, byte for byte.
 
+Codex is the exception, because it does not load `~/AGENTS.md` for a project below the home directory. When the operator machine has no separate `~/.codex/AGENTS.md`, sync links that path to the instructions of `~/AGENTS.md`, on each box and on an operator machine that has `~/.codex`. A file or a link that you made at that path stays.
+
 Agents run `ferry whoami` to check where they are. It prints the role of the machine (operator machine or box), the box name, and the paths that Ferry manages. On a box, it also prints the parts of each merged instruction file.
 
 Each sync writes the paths that it linked on the box into `~/.ferry/box/identity.json`. `ferry whoami` on the box lists those paths. So the list has no path of an agent that is off for the box, and it has the paths of your custom harnesses. A box that an earlier Ferry synced has no such record until the next sync. Until then, `ferry whoami` lists the paths of the built-in harnesses that are links of Ferry on the box.

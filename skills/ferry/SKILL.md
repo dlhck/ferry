@@ -41,7 +41,7 @@ Ferry does not manage the `.system` directory in a skill root. Codex owns it on 
 
 ### Instruction files on a box
 
-Each instruction file is a file of its own. A box gets only the instruction files that the operator machine has. An instruction file that is a link to `~/AGENTS.md` is not a file of its own, and Ferry does not carry it. On a box, each instruction file is a link to its generated file below `~/.ferry/box`, such as `~/.ferry/box/AGENTS.md` or `~/.ferry/box/instructions/.claude/CLAUDE.md`. Each sync merges it from three parts, in this order, with one blank line between them:
+Each instruction file is a file of its own. A box gets only the instruction files that the operator machine has. An instruction file that is a link to `~/AGENTS.md` is not a file of its own, and Ferry does not carry it. Codex is the exception, because it does not load `~/AGENTS.md` for a project below the home directory. When the operator machine has no separate `~/.codex/AGENTS.md`, sync links that path to the instructions of `~/AGENTS.md`, on each box and on an operator machine that has `~/.codex`. A file or a link that you made at that path stays. On a box, each instruction file is a link to its generated file below `~/.ferry/box`, such as `~/.ferry/box/AGENTS.md` or `~/.ferry/box/instructions/.claude/CLAUDE.md`. Each sync merges it from three parts, in this order, with one blank line between them:
 
 1. The Ferry header. It names the box.
 2. The per-box instructions, from `~/.ferry/boxes/<name>/AGENTS.md` on the operator machine. Only the box `<name>` gets them. A `[host]` config has one box with the name `default`. A missing or empty file adds nothing.

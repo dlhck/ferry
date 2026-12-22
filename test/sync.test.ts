@@ -2692,7 +2692,7 @@ describe("sync records the managed paths of a box", () => {
     const boxHome = join(root, "box");
     mkdirSync(join(boxHome, ".ferry", "store", "skills", "unslop"), { recursive: true });
     writeFileSync(join(boxHome, ".ferry", "store", "AGENTS.md"), "shared\n");
-    // The operator machine has no Codex instruction file, so the store has none.
+    // The operator machine has no Codex instruction file, so the store has none, and Codex gets the text of ~/AGENTS.md.
     for (const file of [".claude/CLAUDE.md", ".config/opencode/AGENTS.md"]) {
       mkdirSync(dirname(join(boxHome, ".ferry", "store", "instructions", file)), { recursive: true });
       writeFileSync(join(boxHome, ".ferry", "store", "instructions", file), `${file}\n`);
@@ -2748,7 +2748,7 @@ describe("sync records the managed paths of a box", () => {
       name: "default",
       boxInstructions: false,
       managedPaths: {
-        instructionFiles: ["AGENTS.md", ".claude/CLAUDE.md", ".config/opencode/AGENTS.md"],
+        instructionFiles: ["AGENTS.md", ".claude/CLAUDE.md", ".codex/AGENTS.md", ".config/opencode/AGENTS.md"],
         skillRoots: [".agents/skills", ".claude/skills", ".config/opencode/skills"],
         roots: [],
       },
@@ -2758,6 +2758,7 @@ describe("sync records the managed paths of a box", () => {
       "Managed paths:",
       "  ~/AGENTS.md",
       "  ~/.claude/CLAUDE.md",
+      "  ~/.codex/AGENTS.md",
       "  ~/.config/opencode/AGENTS.md",
       "  ~/.agents/skills/<skill>",
       "  ~/.claude/skills/<skill>",
@@ -2766,7 +2767,7 @@ describe("sync records the managed paths of a box", () => {
     expect(existsSync(join(boxHome, ".pi"))).toBe(false);
     expect(lstatSync(join(boxHome, ".config", "opencode", "AGENTS.md")).isSymbolicLink()).toBe(true);
     expect(JSON.parse((await whoami(["--json"]))[0] ?? "").result.managedPaths).toEqual({
-      instructionFiles: ["~/AGENTS.md", "~/.claude/CLAUDE.md", "~/.config/opencode/AGENTS.md"],
+      instructionFiles: ["~/AGENTS.md", "~/.claude/CLAUDE.md", "~/.codex/AGENTS.md", "~/.config/opencode/AGENTS.md"],
       skillRoots: ["~/.agents/skills", "~/.claude/skills", "~/.config/opencode/skills"],
       roots: [],
     });

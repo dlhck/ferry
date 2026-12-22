@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -13,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { adoptPublishedSkills, AdoptionRefusal } from "../src/adopt.ts";
 import type { Seed } from "../src/manifest.ts";
+import { BUILTIN_HARNESSES } from "../src/registry/builtin.ts";
 
 const homes: string[] = [];
 
@@ -175,5 +177,29 @@ describe("instruction links of an earlier Ferry", () => {
     // A link that the user made to ~/AGENTS.md is not Ferry's.
     expect(readlinkSync(join(home, ".codex", "AGENTS.md"))).toBe("../AGENTS.md");
     expect(readFileSync(join(store, "AGENTS.md"), "utf8")).toBe("shared\n");
+  });
+
+  test("the Codex file links to the store copy of AGENTS.md again when it is missing and the machine has ~/.codex", () => {
+    const { home, store, seed } = fixture();
+    writeFileSync(join(store, "AGENTS.md"), "shared\n");
+    const withShared: Seed = { ...seed, instructions: [{ path: "AGENTS.md", bytes: Buffer.from("shared\n") }] };
+    const path = join(home, ".codex", "AGENTS.md");
+
+    adoptPublishedSkills(home, store, BUILTIN_HARNESSES, withShared);
+    expect(existsSync(join(home, ".codex"))).toBe(false);
+
+    mkdirSync(join(home, ".codex"));
+    adoptPublishedSkills(home, store, BUILTIN_HARNESSES, withShared);
+    expect(readlinkSync(path)).toBe(join(store, "AGENTS.md"));
+
+    // The next sync keeps the link.
+    adoptPublishedSkills(home, store, BUILTIN_HARNESSES, withShared);
+    expect(readlinkSync(path)).toBe(join(store, "AGENTS.md"));
+
+    // A file of the user stays.
+    rmSync(path);
+    writeFileSync(path, "codex only\n");
+    adoptPublishedSkills(home, store, BUILTIN_HARNESSES, withShared);
+    expect(readFileSync(path, "utf8")).toBe("codex only\n");
   });
 });

@@ -1,9 +1,11 @@
 /**
  * Convert newly published local skill and extra root directories into managed
- * links, and remove the instruction links of earlier Ferry versions.
+ * links, remove the instruction links of earlier Ferry versions, and link the
+ * instruction file of a harness that does not load `~/AGENTS.md`.
  */
 
 import {
+  existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -46,11 +48,20 @@ export function adoptPublishedSkills(
   // An extra root that appeared after init links whole, as Apply links it on the box.
   for (const root of seed.roots) adopt(join(home, root.path), join(store, "roots", root.path));
   // Earlier Ferry versions linked each instruction file to the store copy of ~/AGENTS.md. The seed does not carry those links.
+  const shared = join(store, "AGENTS.md");
+  const hasShared = seed.instructions.some((file) => file.path === "AGENTS.md");
   for (const harness of harnesses) {
-    if (harness.instructionFile && harness.instructionFile !== "AGENTS.md") {
-      removeStoreLink(join(home, harness.instructionFile), join(store, "AGENTS.md"));
-    }
+    if (!harness.instructionFile || harness.instructionFile === "AGENTS.md") continue;
+    const path = join(home, harness.instructionFile);
+    if (harness.sharedInstructions && hasShared) linkMissing(path, shared);
+    else removeStoreLink(path, shared);
   }
+}
+
+/** Link `path` to `target` when nothing is at `path` and its directory exists. No directory means no harness on this machine. */
+function linkMissing(path: string, target: string): void {
+  if (!existsSync(dirname(path)) || lstatSync(path, { throwIfNoEntry: false })) return;
+  symlinkSync(target, path);
 }
 
 function adopt(source: string, target: string): void {

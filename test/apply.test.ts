@@ -379,6 +379,32 @@ describe("instruction files", () => {
     expect(readFileSync(join(home, ".codex", "AGENTS.md"), "utf8")).toBe("own codex rules");
   });
 
+  test("link the Codex file to the copy of AGENTS.md when the checkout has no Codex file, and give Claude and Pi none", () => {
+    const checkout = makeCheckout(["tdd"], ["AGENTS.md"]);
+    const home = makeRoot("home");
+
+    const plan = apply({ checkout, targetHome: home, harnesses: BUILTIN_HARNESSES });
+
+    expect(realpathSync(join(home, ".codex", "AGENTS.md"))).toBe(join(checkout, "AGENTS.md"));
+    // Claude and Pi load ~/AGENTS.md for each project below the home, so a link would load it two times.
+    expect(existsSync(join(home, ".claude", "CLAUDE.md"))).toBe(false);
+    expect(existsSync(join(home, ".pi", "agent", "AGENTS.md"))).toBe(false);
+    expect(plan.managed.instructionFiles).toEqual(["AGENTS.md", ".codex/AGENTS.md"]);
+    expect(planApply({ checkout, targetHome: home, harnesses: BUILTIN_HARNESSES }).actions).toEqual([]);
+  });
+
+  test("keep a Codex link that the user made to ~/AGENTS.md", () => {
+    const checkout = makeCheckout(["tdd"], ["AGENTS.md"]);
+    const home = makeRoot("home");
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    symlinkSync("../AGENTS.md", join(home, ".codex", "AGENTS.md"));
+
+    const plan = apply({ checkout, targetHome: home, harnesses: BUILTIN_HARNESSES });
+
+    expect(readlinkSync(join(home, ".codex", "AGENTS.md"))).toBe("../AGENTS.md");
+    expect(plan.managed.instructionFiles).toEqual(["AGENTS.md"]);
+  });
+
   test("move a link of an earlier Ferry to the copy of the file when the checkout has it", () => {
     const checkout = makeCheckout(["tdd"]);
     const home = makeRoot("home");

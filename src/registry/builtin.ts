@@ -166,6 +166,8 @@ export const BUILTIN_HARNESSES: readonly HarnessDescriptor[] = [
     skillRoot: ".codex/skills",
     ownSkills: false,
     instructionFile: ".codex/AGENTS.md",
+    // Codex looks for AGENTS.md from the project root down, not above it.
+    sharedInstructions: true,
     // The model preferences and feature flags. Providers, profiles, notify,
     // and project trust can hold headers, commands, or local paths, so they
     // stay on this machine.
