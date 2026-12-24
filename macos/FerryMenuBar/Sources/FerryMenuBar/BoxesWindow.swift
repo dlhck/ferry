@@ -233,12 +233,18 @@ private struct BoxDetail: View {
                     .disabled(box.agentMemoryMax == nil)
             }
 
-            Toggle("Watch agent commands", isOn: Binding(
-                get: { box.commandQueue != nil },
-                set: { change(configArguments(key: "command_queue", values: $0 ? ["watch"] : nil, box: box.name), box) }
-            ))
-            .toggleStyle(.switch)
-            Text("Shows what a command queue would do. It changes no command.").foregroundStyle(.secondary)
+            Picker("Command queue", selection: Binding(
+                get: { box.commandQueue ?? "off" },
+                set: { change(configArguments(key: "command_queue", values: $0 == "off" ? nil : [$0], box: box.name), box) }
+            )) {
+                Text("Off").tag("off")
+                Text("Watch only").tag("watch")
+                Text("On").tag("on")
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 360)
+            Text("On holds a heavy agent command until the box has room, for 5 minutes at most. Watch only shows what the queue would do.")
+                .foregroundStyle(.secondary)
 
             Text("Projects").bold()
             ForEach(box.projects, id: \.self) { project in

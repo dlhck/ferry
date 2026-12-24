@@ -5,7 +5,7 @@ description: How the Claude Code and Codex hooks behave when Ferry changes a she
 
 # Command queue hook probe
 
-This page records the first step of [#328](https://github.com/dlhck/ferry/issues/328): can Ferry use a hook before the shell tool to put each agent command in a systemd scope of its own? It contains test results and the design rules that follow from them. Ferry has the [watch-only mode](boxes.md#watch-the-commands-of-the-agents), but not the queue yet.
+This page records the first step of [#328](https://github.com/dlhck/ferry/issues/328): can Ferry use a hook before the shell tool to put each agent command in a systemd scope of its own? It contains test results and the design rules that follow from them. The [command queue](boxes.md#queue-the-commands-of-the-agents) does not use a scope. See [What Ferry uses](#what-ferry-uses).
 
 The probe ran on 2026-12-24 on one Linux box: Claude Code 2.1.357, Codex 0.180.0, systemd 259, kernel 7.0, cgroup v2, 16 threads. Other versions are not tested.
 
@@ -124,9 +124,15 @@ The watcher needs no hook trust and changes nothing, so the watch-only mode uses
 - A wait of many minutes in Codex.
 - Part 1 of the issue with real agents for some days. The scope change in the issue removes `MemoryMax` as the default.
 
-## Next step
+## What Ferry uses
 
-Use the results of the watch-only mode to check the rules. Then build the hook and the prefix, which hold a command before it starts.
+The first queue only holds a command, so it needs no scope and no prefix. The wait is in the hook, against design rule 6, for these reasons:
+
+- The hook does not change the command, so no permission rule, transcript, or approval request changes.
+- The hook runs outside the Codex sandbox, so rule 7 does not apply.
+- The reason for rule 6 was that a wait in the hook gives the agent no information. A second test showed that `additionalContext` of a `PreToolUse` hook reaches the agent in Claude Code and Codex. Ferry uses it for a note about the wait.
+
+The hook is one `curl` call to a socket of the service. The scope and the prefix stay the method for a queue that slows down or pauses commands.
 
 ## Method
 

@@ -67,34 +67,56 @@ To give the same limit to an agent that you start from a shell or from a Paseo t
 systemd-run --user --scope -p MemoryMax=6G -- claude
 ```
 
-### Watch the commands of the agents
+### Queue the commands of the agents
 
-Agents start test suites, builds, and type checks without knowledge of each other, and a box can become overloaded. Ferry plans a queue for these commands ([#328](https://github.com/dlhck/ferry/issues/328)). The first part is a watch-only mode, which shows what the queue would do. It is off by default.
+Agents start test suites, builds, and type checks without knowledge of each other, and a box can become overloaded. The command queue holds a heavy command before it starts, until the box has room. It is off by default, and it has two modes:
+
+| `command_queue` | Effect |
+| --- | --- |
+| `"watch"` | Ferry records which commands the queue would hold. **It holds nothing: each command runs as usual.** |
+| `"on"` | Ferry holds heavy commands of Claude Code and Codex, for 5 minutes at most. |
+
+Start with `watch` to see what the queue would do on your box. Then turn it on:
 
 ```sh
-ferry config set command_queue watch --box dev
+ferry config set command_queue on --box dev
 ferry sync --box dev
 ```
 
-This sets `command_queue = "watch"` in `[box.<name>]`. The sync starts the user service `ferry-command-queue.service` on the box, which runs the Ferry of the box. Each second, the service reads the process list and finds the shell commands of Claude Code and Codex. It needs no hook and changes no settings of an agent. **It changes no process: each command runs as usual.**
+The sync starts the user service `ferry-command-queue.service` on the box, which runs the Ferry of the box. Each second, the service reads the process list and finds the shell commands of Claude Code and Codex.
 
-- `ferry ps` shows the commands that run now, and what the queue would do with each one.
-- `ferry queue` shows the last 7 days: how many commands the queue would hold, for how long, and the time, memory, and CPUs of the commands. `--days` takes 1 to 30.
+- `ferry ps` shows the commands that run and wait now.
+- `ferry queue` shows the last 7 days: how many commands the queue held, for how long, and the time, memory, and CPUs of the commands. `--days` takes 1 to 30. In the mode `watch`, it shows what the queue would hold. The numbers are of the current mode only.
 
 The rules of the queue:
 
 - Only a heavy command can wait. After three runs in a project, a command is heavy when its highest memory peak is 2 GiB or more, or when it usually uses two CPUs or more. Before that, the name decides: test runners, builds, type checks, and browsers are heavy. A dev server or a watcher is never heavy.
-- A heavy command waits when the CPUs of the running heavy commands and its own are more than the box has, or when its usual memory peak does not leave 10% of the memory free.
+- A heavy command waits when the CPUs of the running heavy commands and its own are more than the box has, or when its usual memory peak does not leave 10% of the memory free. When no other heavy command runs, it starts, because a wait would free nothing.
 - Agents take turns, and a short command can start before a long one. A command starts after 5 minutes at the latest.
-- When the CPU pressure of the box is 80% or more, or when less than 10% of the memory is free, the queue would slow down the heavy commands after 10 seconds, and pause the newest one after 30 seconds.
+- A command of an agent that runs in a command of another agent never waits, because the two could block each other.
+
+The queue does not slow down, pause, or stop a command that runs. `ferry queue` shows how often that would help: when the CPU pressure of the box is 80% or more, or when less than 10% of the memory is free, it counts the heavy commands that it would slow down after 10 seconds, and the newest one, which it would pause after 30 seconds.
+
+#### How the queue holds a command
+
+With `command_queue = "on"`, the sync adds a `PreToolUse` hook to `~/.claude/settings.json` and `~/.codex/hooks.json` on the box. Ferry does not change the settings of the operator machine. The hook asks the service on a local socket, and the harness waits for the answer.
+
+- The hook does not change the command and does not approve or deny it, so your permission rules apply as before.
+- The wait does not count for the timeout of the command. After a wait of 5 seconds or more, the agent gets a note with the wait time.
+- When the service does not run, or the hook fails, the command starts.
+- **Codex runs the hook only after you trust it.** Open `/hooks` in Codex on the box one time. A session that started before the sync does not have the hook. `ferry ps` names a harness whose commands do not go through the queue.
+- The hook needs `curl` on the box, and the sync needs `jq` to add the Codex hook.
 
 Limits:
 
-- A command that would wait runs in this mode, so the wait times are an estimate. A command that ends before its place in the queue is free has only the wait up to its end.
+- In the mode `watch`, a command that would wait runs, so the wait times are an estimate. A command that ends before its place in the queue is free has only the wait up to its end.
+- When a command waits for your approval after the hook, its place in the queue is free again after 15 seconds.
 - The service does not see a command that ends in less than one second, or a command of a harness other than Claude Code and Codex. It does not count the memory and the CPU time of a Docker container for the command that started it.
 - The memory is the anonymous and shared memory of all processes of the command. The CPU time can be too low for a process that ends between two samples.
 
-The box keeps the history in `~/.ferry/queue/history.sqlite` for 30 days, readable only for the box user. It has the project path, numbers, and a short name of each command, such as `bun test`. It never has the arguments of a command. To turn the mode off, run `ferry config unset command_queue --box dev`, then `ferry sync --box dev`. The sync removes the service and the history.
+The box keeps the history in `~/.ferry/queue/history.sqlite` for 30 days, readable only for the box user. It has the project path, numbers, and a short name of each command, such as `bun test`. It never has the arguments of a command. The hook gives the full command to the service through the local socket, and the service keeps only the short name.
+
+To turn the queue off, run `ferry config unset command_queue --box dev`, then `ferry sync --box dev`. The sync removes the service, the history, and the hooks.
 
 ### An MCP gateway on the box
 
@@ -183,7 +205,7 @@ ferry config set notifications.agents true
 | `mcp_gateway` | one box | `true` or `false`. `false` removes the key. |
 | `mcp_gateway_shared` | one box | zero or more stdio MCP server names |
 | `agent_memory_max` | one box | one size with the rule of [A memory limit for each agent](#a-memory-limit-for-each-agent) |
-| `command_queue` | one box | `watch`. See [Watch the commands of the agents](#watch-the-commands-of-the-agents). |
+| `command_queue` | one box | `watch` or `on`. See [Queue the commands of the agents](#queue-the-commands-of-the-agents). |
 | `projects` | one box | zero or more paths relative to the box home |
 
 - A box key changes the box of `--box`, else `default_box`, else the only box. A `[host]` config has no box table, so only `notifications.agents` works there. Run `ferry box add` first.

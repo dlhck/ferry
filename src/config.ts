@@ -42,8 +42,8 @@ export type BoxConfig = {
   readonly projects?: readonly string[];
   /** The systemd `MemoryMax` of each agent that the Paseo daemon starts on the box. A missing key means no limit. */
   readonly agentMemoryMax?: string;
-  /** `"watch"` records which agent commands the queue would hold, and changes no process (`command_queue`). A missing key means off. */
-  readonly commandQueue?: "watch";
+  /** `"on"` holds heavy agent commands until the box has room. `"watch"` only records which ones it would hold (`command_queue`). A missing key means off. */
+  readonly commandQueue?: "watch" | "on";
   /** True when Ferry runs the MCP gateway on the box (`mcp_gateway = true`). A missing key means no gateway. */
   readonly mcpGateway?: true;
   /** The carried stdio MCP servers that the gateway runs as one process for all agents of the box (`mcp_gateway_shared`). */
@@ -607,7 +607,7 @@ type ParsedBox = {
   gitAuth?: GitAuth;
   projects?: string[];
   agentMemoryMax?: string;
-  commandQueue?: "watch";
+  commandQueue?: "watch" | "on";
   mcpGateway?: boolean;
   mcpGatewayShared?: string[];
   messaging?: boolean;
@@ -649,8 +649,9 @@ function readBoxKey(entry: ParsedBox, part: BoxPart, key: string, encoded: strin
     return;
   }
   if (part === "host" && key === "command_queue") {
-    if (tomlString(encoded) !== "watch") throw new ConfigError(`invalid command_queue in ${section} of ${path}. Use "watch", or remove the key.`);
-    entry.commandQueue = "watch";
+    const mode = tomlString(encoded);
+    if (mode !== "watch" && mode !== "on") throw new ConfigError(`invalid command_queue in ${section} of ${path}. Use "watch" or "on", or remove the key.`);
+    entry.commandQueue = mode;
     return;
   }
   if (part === "host" && key === "mcp_gateway") {

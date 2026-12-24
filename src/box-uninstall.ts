@@ -20,6 +20,7 @@ import { MESSAGING_DIR } from "./messaging/setup.ts";
 import { CODEX_HOOKS_FILE, MESSAGING_HOOK_TEXT, MESSAGING_MCP_SERVER, removeMessagingHooksScript } from "./messaging/hooks.ts";
 import { EVENTS_DIR, NOTIFY_HOOK_TEXT, notifySettingsFile, removeNotifyHooksScript } from "./notify.ts";
 import type { HarnessDescriptor } from "./registry/types.ts";
+import { QUEUE_HOOK_TEXT, removeQueueHookScript } from "./queue/hooks.ts";
 import { QUEUE_DIR } from "./queue/service.ts";
 import { PROFILE_BLOCK_END, PROFILE_BLOCK_START } from "./tools/path.ts";
 
@@ -52,6 +53,8 @@ export type BoxUninstallPlan = {
   readonly notifyHooks: readonly string[];
   /** The settings files with the hooks of agent messaging: the Claude settings and `~/.codex/hooks.json`. Ferry removes these hooks and keeps the other hooks. */
   readonly messagingHooks: readonly string[];
+  /** The settings files with the hook of the command queue: the Claude settings and `~/.codex/hooks.json`. Ferry removes this hook and keeps the other hooks. */
+  readonly queueHooks: readonly string[];
   /** True when `~/.profile` has the ferry PATH block. */
   readonly profileBlock: boolean;
   /** The Ferry files and directories that are on the box, in the order of removal. */
@@ -76,10 +79,11 @@ record H "$HOME"
 if [ -n "$1" ] && [ -f "$1" ] && grep -qF -- "$2" "$1"; then record N "$1"; fi
 for file in "$3" "$4"; do
   if [ -n "$file" ] && [ -f "$file" ] && grep -qF -- "$5" "$file"; then record M "$file"; fi
+  if [ -n "$file" ] && [ -f "$file" ] && grep -qF -- "$6" "$file"; then record Q "$file"; fi
 done
-backup_depth=$6
-root_count=$7
-shift 7
+backup_depth=$7
+root_count=$8
+shift 8
 while [ "$root_count" -gt 0 ]; do
   for entry in "$1"/* "$1"/.[!.]*; do link "$entry"; done
   shift
@@ -125,6 +129,7 @@ export async function planBoxUninstall(
       notifySettingsFile(harnesses) ?? "",
       harnesses.some((harness) => harness.id === "codex") ? CODEX_HOOKS_FILE : "",
       MESSAGING_HOOK_TEXT,
+      QUEUE_HOOK_TEXT,
       String(depth), String(roots.length), ...roots, String(direct.length), ...direct, OPERATOR_CONFIG, ...FERRY_PATHS]),
   );
   if (!result.ok) throw new Error(`${result.error.origin}/${result.error.code}: ${result.error.message}`, { cause: linkFailure(result.error) });
@@ -134,6 +139,7 @@ export async function planBoxUninstall(
   const services: string[] = [];
   const notifyHooks: string[] = [];
   const messagingHooks: string[] = [];
+  const queueHooks: string[] = [];
   const present = new Set<string>();
   /** The timestamps of each backup, by its path below the timestamp directory. */
   const backups = new Map<string, string[]>();
@@ -146,6 +152,7 @@ export async function planBoxUninstall(
     else if (kind === "U") services.push(value);
     else if (kind === "N") notifyHooks.push(value);
     else if (kind === "M") messagingHooks.push(value);
+    else if (kind === "Q") queueHooks.push(value);
     else if (kind === "X") present.add(value);
     else if (kind === "P") profileBlock = true;
     else if (kind === "B") {
@@ -185,7 +192,7 @@ export async function planBoxUninstall(
   // Without the marker, the binary is not a box install of Ferry, so it stays.
   const paths = FERRY_PATHS.filter((path) => present.has(path) && (path !== BINARY || present.has(BOX_MARKER)));
   const unsavedWork = await readBoxWork(link, projects).catch(() => null);
-  return { home, services: services.sort(compare), links, notifyHooks, messagingHooks, profileBlock, paths, unsavedWork };
+  return { home, services: services.sort(compare), links, notifyHooks, messagingHooks, queueHooks, profileBlock, paths, unsavedWork };
 }
 
 /** True when the box has the MCP gateway. Then Ferry changes the harness entries of the gateway before it removes the gateway. */
@@ -201,6 +208,7 @@ export function boxUninstallLines(plan: BoxUninstallPlan, box: string): string[]
       : []),
     ...plan.notifyHooks.map((file) => `Remove the hooks of ferry notify from ~/${file}, and keep the other hooks`),
     ...plan.messagingHooks.map((file) => `Remove the hooks of agent messaging from ~/${file}, and keep the other hooks`),
+    ...plan.queueHooks.map((file) => `Remove the hook of the command queue from ~/${file}, and keep the other hooks`),
     ...(hasMessaging(plan) ? [`Remove the MCP entry ${MESSAGING_MCP_SERVER} of agent messaging from Claude and Codex`] : []),
     ...(plan.services.length > 0
       ? [`Stop and remove the user services: ${plan.services.join(", ")}. A stopped service stops its agents.`]
@@ -236,6 +244,16 @@ export async function removeNotifyHooks(plan: BoxUninstallPlan, link: UninstallL
     } else if (status.startsWith("E") || status.startsWith("S")) {
       lines.push(`Ferry could not remove the hooks of ferry notify from ~/${file}. Without Ferry, they do nothing.`);
     }
+  }
+  return lines;
+}
+
+/** Remove the hook of the command queue from each settings file of the plan. Returns a line for each file that keeps it. */
+export async function removeQueueHooks(plan: BoxUninstallPlan, link: UninstallLink): Promise<readonly string[]> {
+  const lines: string[] = [];
+  for (const file of plan.queueHooks) {
+    const result = await link.run(`sh -c ${quoteShell(removeQueueHookScript(posix.join(plan.home, file), file === CODEX_HOOKS_FILE ? "codex" : "claude"))}`);
+    if (!result.ok || /^[JES]/.test(result.stdout)) lines.push(`Ferry could not remove the hook of the command queue from ~/${file}. Without Ferry, it does nothing.`);
   }
   return lines;
 }

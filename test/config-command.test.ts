@@ -97,10 +97,12 @@ describe("ferry config set and unset", () => {
     expect(file(dir)).not.toContain("projects");
   });
 
-  test("command_queue takes watch, and unset removes it", async () => {
+  test("command_queue takes watch and on, and unset removes it", async () => {
     const dir = home(BOXES);
     await ferry(dir, ["config", "set", "command_queue", "watch", "--box", "dev"]);
     expect(readConfig(dir)?.boxes?.[0]?.commandQueue).toBe("watch");
+    await ferry(dir, ["config", "set", "command_queue", "on", "--box", "dev"]);
+    expect(readConfig(dir)?.boxes?.[0]?.commandQueue).toBe("on");
     await ferry(dir, ["config", "unset", "command_queue", "--box", "dev"]);
     expect(file(dir)).not.toContain("command_queue");
   });
@@ -150,7 +152,7 @@ describe("ferry config set and unset", () => {
     ["mcp_gateway", ["true", "false"]],
     ["mcp_gateway_shared", [""]],
     ["agent_memory_max", ["100M"]],
-    ["command_queue", ["on"]],
+    ["command_queue", ["block"]],
     ["agent_memory_max", ["6"]],
     ["agent_memory_max", ["6G", "8G"]],
     ["projects", ["/abs"]],

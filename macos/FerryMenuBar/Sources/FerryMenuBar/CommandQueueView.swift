@@ -2,15 +2,17 @@ import SwiftUI
 
 /// The command queue of a box in status.json.
 struct QueueSummary: Decodable, Sendable {
+    /// `watch` or `on`.
+    let mode: String
     /// All commands that run. In the `watch` mode, this includes the commands that would wait.
     let running: Int
     let waiting: Int
     let longestWaitSeconds: Int
 
-    /// `3 running · 2 would wait (longest 1m 40s)`, or nil when no command runs.
+    /// `3 running · 2 waiting (longest 1m 40s)`, with `would wait` in the `watch` mode, or nil when no command runs or waits.
     var title: String? {
         guard running > 0 || waiting > 0 else { return nil }
-        let wait = waiting > 0 ? " · \(waiting) would wait (longest \(duration(longestWaitSeconds)))" : ""
+        let wait = waiting > 0 ? " · \(waiting) \(mode == "on" ? "waiting" : "would wait") (longest \(duration(longestWaitSeconds)))" : ""
         return "\(running) running\(wait)"
     }
 }
@@ -31,6 +33,8 @@ struct QueueReport: Decodable, Sendable {
             let availableKiB: Double
         }
 
+        /// `watch` or `on`.
+        let mode: String
         /// The time on the box.
         let updatedAt: String
         /// The percent of the last 10 seconds in which a process waited for a CPU. Nil when the kernel does not report it.
@@ -38,6 +42,8 @@ struct QueueReport: Decodable, Sendable {
         let memory: Memory
         let overloaded: Bool
         let commands: [Command]
+        /// The harnesses whose commands do not go through the queue. Nil for an older Ferry.
+        let unmanaged: [String]?
     }
 
     /// A shell command of an agent. It has a short name and no arguments.
@@ -49,7 +55,7 @@ struct QueueReport: Decodable, Sendable {
         let startedAt: String
         let memoryKiB: Double
         let cores: Double
-        /// `running`, `would-wait`, `would-slow`, or `would-pause`. The app shows another state as it is.
+        /// `running`, `waiting`, `would-wait`, `would-slow`, or `would-pause`. The app shows another state as it is.
         let state: String
         /// `cpu` or `memory`.
         let reason: String?
@@ -79,8 +85,6 @@ struct CommandQueueView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Command queue").font(.headline)
-            Text("Watch only: each command runs. The groups show what a queue would do.")
-                .foregroundStyle(.secondary)
             if let error {
                 Text(error).foregroundStyle(.red).textSelection(.enabled)
             }
@@ -115,6 +119,15 @@ struct CommandQueueView: View {
 
     @ViewBuilder
     private func live(_ queue: QueueReport.Queue) -> some View {
+        if queue.mode != "on" {
+            Text("Watch only: each command runs. The groups show what a queue would do.")
+                .foregroundStyle(.secondary)
+        }
+        ForEach(queue.unmanaged ?? [], id: \.self) { harness in
+            Text(harness == "codex"
+                ? "The commands of a Codex session do not go through the queue. Open /hooks in Codex on the box and trust the Ferry hook."
+                : "The commands of a \(harness) session do not go through the queue. Start the session again.")
+        }
         if queue.overloaded {
             Text("The box is overloaded.").bold()
         }
@@ -133,7 +146,7 @@ struct CommandQueueView: View {
             Text("\(group.title) (\(group.commands.count))").bold()
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
                 ForEach(Array(group.commands.enumerated()), id: \.offset) { _, command in
-                    row(command, updatedAt: queue.updatedAt)
+                    row(command, queue)
                 }
             }
         }
@@ -148,23 +161,23 @@ struct CommandQueueView: View {
         .frame(maxWidth: 360)
     }
 
-    private func row(_ command: QueueReport.Command, updatedAt: String) -> some View {
+    private func row(_ command: QueueReport.Command, _ queue: QueueReport.Queue) -> some View {
         GridRow {
             Text(command.label).font(.body.monospaced())
             Text(command.harness)
             Text(command.project.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "")
                 .help(command.project ?? "")
-            Text(Self.age(command, updatedAt: updatedAt))
-            Text(Self.size(command.memoryKiB))
-            Text("\(command.cores.formatted(.number.precision(.fractionLength(0...1)))) CPUs")
-            Text(Self.note(command)).foregroundStyle(.secondary)
+            Text(command.state == "waiting" ? "" : Self.age(command, updatedAt: queue.updatedAt))
+            Text(command.state == "waiting" ? "" : Self.size(command.memoryKiB))
+            Text(command.state == "waiting" ? "" : "\(command.cores.formatted(.number.precision(.fractionLength(0...1)))) CPUs")
+            Text(Self.note(command, mode: queue.mode)).foregroundStyle(.secondary)
         }
         .lineLimit(1)
     }
 
     /// The groups in a fixed order, without the empty ones. An unknown state gets its own group at the end.
     private static func groups(_ commands: [QueueReport.Command]) -> [(title: String, commands: [QueueReport.Command])] {
-        let titles = [("running", "Running"), ("would-slow", "Would slow down"), ("would-pause", "Would pause"), ("would-wait", "Would wait")]
+        let titles = [("running", "Running"), ("would-slow", "Would slow down"), ("would-pause", "Would pause"), ("waiting", "Waiting"), ("would-wait", "Would wait")]
         let known = Set(titles.map(\.0))
         let other = Set(commands.map(\.state)).subtracting(known).sorted().map { ($0, $0) }
         return (titles + other).compactMap { state, title in
@@ -179,13 +192,13 @@ struct CommandQueueView: View {
         return duration(Int(now.timeIntervalSince(start)))
     }
 
-    /// Why a command would wait, or how long the queue would have held a command that runs.
-    private static func note(_ command: QueueReport.Command) -> String {
-        if command.state == "would-wait" {
+    /// Why a command waits or would wait, or how long the queue held or would have held a command that runs.
+    private static func note(_ command: QueueReport.Command, mode: String) -> String {
+        if command.state == "waiting" || command.state == "would-wait" {
             let need = command.reason == "memory" ? "needs memory" : command.reason == "cpu" ? "needs CPU" : "waits"
             return "\(need), \(duration(command.waitSeconds)) so far"
         }
-        return command.waitSeconds > 0 ? "would have waited \(duration(command.waitSeconds))" : ""
+        return command.waitSeconds > 0 ? "\(mode == "on" ? "waited" : "would have waited") \(duration(command.waitSeconds))" : ""
     }
 
     /// `512 MiB` or `1.4 GiB`.
