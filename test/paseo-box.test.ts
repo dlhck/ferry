@@ -737,7 +737,7 @@ describe("Paseo box output", () => {
     writeFileSync(join(box.state, "noise"), `token=${SECRET}\n`);
     writeFileSync(join(box.state, "fail-import-known"), `Error: Failed to import agent: Provider session is already imported: known ${SECRET}\n`);
 
-    await createPaseo().box.onProjectMoved(box, "~/Developer/it's", [
+    await createPaseo().box.onProjectMoved!(box, "~/Developer/it's", [
       { provider: "claude", id: "known" },
       { provider: "codex", id: "it's" },
     ]);
@@ -756,7 +756,7 @@ describe("Paseo box output", () => {
     const box = fakeBox();
     writeFileSync(join(box.state, "fail-import-broken"), `Error: no session in ${SECRET}\n`);
 
-    const error = await createPaseo().box.onProjectMoved(box, "~/app", [
+    const error = await createPaseo().box.onProjectMoved!(box, "~/app", [
       { provider: "codex", id: "broken" },
       { provider: "claude", id: "new" },
     ]).catch(String);
@@ -773,13 +773,13 @@ describe("Paseo box output", () => {
     writeFileSync(join(box.state, "fail-project"), join(box.home, "app"));
     writeFileSync(join(box.state, "fail-output"), `Error: directory_not_found ${SECRET}\n`);
 
-    await expect(createPaseo().box.onProjectMoved(box, "~/app", [{ provider: "claude", id: "1a2b" }])).rejects.toThrow(
+    await expect(createPaseo().box.onProjectMoved!(box, "~/app", [{ provider: "claude", id: "1a2b" }])).rejects.toThrow(
       "paseo project create failed: Paseo did not find the directory on the box (directory_not_found)",
     );
     expect(box.log()).toHaveLength(1);
 
     writeFileSync(join(box.state, "fail-output"), `Error: ${SECRET}\n`);
-    const error = await createPaseo().box.onProjectMoved(box, "~/app", []).catch(String);
+    const error = await createPaseo().box.onProjectMoved!(box, "~/app", []).catch(String);
     expect(error).toBe(
       `Error: paseo project create failed: Paseo printed an error. Run paseo project create "$HOME"/'app' on the box to see it`,
     );

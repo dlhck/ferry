@@ -35,6 +35,18 @@ export type IntegrationHealth = {
   readonly json: Readonly<Record<string, unknown>>;
 };
 
+/** One item of `ferry status --brief` for the box part of an integration. */
+export type IntegrationIssue = {
+  /** Such as `sherlock/staging`. */
+  readonly name: string;
+  readonly state: string;
+  /** The state in a few words, for the short title. */
+  readonly words: string;
+  readonly message: string;
+  /** The Ferry command that fixes the issue, or null when a person must act on the box. */
+  readonly command: string | null;
+};
+
 export interface Integration {
   readonly id: IntegrationId;
   readonly name: string;
@@ -54,11 +66,11 @@ export interface IntegrationBoxPart {
   /**
    * Lines with the exact box commands of `action`. Ferry prints them before it
    * asks for confirmation. Only the `update` plan uses `link`, to read the box
-   * version. The other plans do not connect to the box.
+   * version. The other plans do not connect to the box. `box` is the name of the box.
    */
-  plan(action: IntegrationAction, link?: IntegrationLink, config?: IntegrationsConfig): Promise<readonly string[]>;
+  plan(action: IntegrationAction, link?: IntegrationLink, config?: IntegrationsConfig, box?: string): Promise<readonly string[]>;
   /** Install and start the service on the box. A repeat run gives the same result. Returns report lines. */
-  enable(link: IntegrationLink, progress: Progress, config?: IntegrationsConfig): Promise<readonly string[]>;
+  enable(link: IntegrationLink, progress: Progress, config?: IntegrationsConfig, box?: string): Promise<readonly string[]>;
   /** Stop and remove the service. `purge` also removes the package on the box. Returns report lines. */
   disable(
     link: IntegrationLink,
@@ -68,9 +80,16 @@ export interface IntegrationBoxPart {
   /** Install the local app version on the box and restart the service, if the box version differs. Only `ferry update` calls it. Returns report lines. */
   update(link: IntegrationLink, progress: Progress): Promise<readonly string[]>;
   /** Read the state of the service on the box without changes. */
-  health(link: IntegrationLink, config?: IntegrationsConfig): Promise<IntegrationHealth>;
+  health(link: IntegrationLink, config?: IntegrationsConfig, box?: string): Promise<IntegrationHealth>;
+  /** The problems for `ferry status --brief`. Without it, the brief status does not check the integration. */
+  brief?(link: IntegrationLink, config: IntegrationsConfig, box: string): Promise<readonly IntegrationIssue[]>;
+  /**
+   * `ferry auth <id> --connection <connection>`: ask for the values of a connection and write them on the box.
+   * Returns the names of the variables, or null when the operator cancels.
+   */
+  auth?(link: IntegrationLink, connection: string, box: string): Promise<{ readonly variables: readonly string[] } | null>;
   /** Tell the service about a project that `ferry move` put at `path` on the box, and the sessions it carried. */
-  onProjectMoved(link: IntegrationLink, path: string, sessions: readonly MovedSession[]): Promise<void>;
+  onProjectMoved?(link: IntegrationLink, path: string, sessions: readonly MovedSession[]): Promise<void>;
   /** The steps that the operator does on this machine to connect to the box at `destination`. */
   connectSteps(destination: string): readonly string[];
 }

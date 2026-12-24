@@ -383,7 +383,7 @@ describe("Paseo project move", () => {
   test("registers the moved project on the box, and keeps the paseo output there", async () => {
     const box = boxPaseo();
 
-    await createPaseo().box.onProjectMoved(box.link, "~/Developer/it's", []);
+    await createPaseo().box.onProjectMoved!(box.link, "~/Developer/it's", []);
 
     expect(box.commands).toEqual([[
       `out=$(paseo project create "$HOME"/'Developer/it'"'"'s' 2>&1) && { echo ok; exit 0; }`,
@@ -396,7 +396,7 @@ describe("Paseo project move", () => {
   });
 
   test("fails with a fixed message for each status word, and never with the box text", async () => {
-    const failure = (link: IntegrationLink) => createPaseo().box.onProjectMoved(link, "~/app", []).catch(String);
+    const failure = (link: IntegrationLink) => createPaseo().box.onProjectMoved!(link, "~/app", []).catch(String);
 
     expect(await failure(boxPaseo(() => "no-directory").link)).toBe(
       "Error: paseo project create failed: Paseo did not find the directory on the box (directory_not_found)",
@@ -415,7 +415,7 @@ describe("Paseo project move", () => {
   test("imports each moved session into the moved project", async () => {
     const box = boxPaseo();
 
-    await createPaseo().box.onProjectMoved(box.link, "~/Developer/app", [
+    await createPaseo().box.onProjectMoved!(box.link, "~/Developer/app", [
       { provider: "claude", id: "1a2b" },
       { provider: "codex", id: "it's" },
     ]);
@@ -431,7 +431,7 @@ describe("Paseo project move", () => {
     const box = boxPaseo((command) => (command.includes("'known'") ? "duplicate" : command.includes("'broken'") ? "failed" : "ok"));
 
     await expect(
-      createPaseo().box.onProjectMoved(box.link, "~/app", [
+      createPaseo().box.onProjectMoved!(box.link, "~/app", [
         { provider: "claude", id: "known" },
         { provider: "codex", id: "broken" },
         { provider: "claude", id: "new" },
