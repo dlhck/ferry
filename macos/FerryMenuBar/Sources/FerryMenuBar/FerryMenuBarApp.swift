@@ -31,7 +31,7 @@ struct FerryMenuBarApp: App {
         Window("Ferry", id: BoxesWindow.id) {
             BoxesWindow(model: model)
         }
-        .defaultSize(width: 820, height: 520)
+        .defaultSize(width: 1000, height: 640)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
     }
@@ -77,12 +77,7 @@ struct MenuContent: View {
                 }
             }
             Divider()
-            Button("Open Ferry") {
-                // The app has a Dock icon only while the window is open. BoxesWindow removes it again.
-                NSApplication.shared.setActivationPolicy(.regular)
-                openWindow(id: BoxesWindow.id)
-                NSApplication.shared.activate()
-            }
+            Button("Open Ferry") { BoxesWindow.show(openWindow) }
             if let message = model.syncMessage {
                 lines(message)
             }
