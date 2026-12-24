@@ -276,10 +276,13 @@ function option(flag: string, value: string | undefined): string[] {
 }
 
 /** The names in the output of `sherlock connection list`, or null when the output is not valid. */
+/** Sherlock 1.x prints `{ connections: [name] }`. Sherlock 2.0 prints `{ data: { connections: [{ name }] } }`. */
 function connectionNames(stdout: string): string[] | null {
   try {
-    const value = JSON.parse(stdout) as { connections?: unknown };
-    return Array.isArray(value.connections) ? value.connections.filter((name) => typeof name === "string") : null;
+    const value = JSON.parse(stdout) as { connections?: unknown; data?: { connections?: unknown } };
+    const connections = value.data?.connections ?? value.connections;
+    if (!Array.isArray(connections)) return null;
+    return connections.map((entry) => (typeof entry === "string" ? entry : entry?.name)).filter((name) => typeof name === "string");
   } catch {
     return null;
   }

@@ -235,6 +235,20 @@ describe("the Sherlock status check", () => {
     });
   });
 
+  test("reads the connection list of Sherlock 2.0", async () => {
+    const stdout = JSON.stringify({ ok: true, data: { connections: [{ name: "box-db", type: "postgres" }] } });
+    const setup = fakes({ runSherlock: async () => ({ exitCode: 0, stdout, stderr: "" }) });
+    record(setup.home, [
+      { name: "box-db", box: "lab", target: "5432" },
+      { name: "deleted", box: "lab", target: "6379" },
+    ]);
+
+    const health = await sherlockHealth(setup.dependencies);
+
+    expect(health.warnings).toEqual([]);
+    expect(health.lines).toEqual(["box-db  lab:5432  reachable"]);
+  });
+
   test("says unknown with the reason when Ferry could not check the target", async () => {
     const setup = fakes({
       list: ["rds"],
