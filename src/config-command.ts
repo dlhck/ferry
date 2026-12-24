@@ -26,7 +26,7 @@ export type ConfigBoxEntry = {
   readonly mcpGateway: boolean;
   readonly mcpGatewayShared: readonly string[];
   readonly agentMemoryMax: string | null;
-  readonly commandQueue: "watch" | null;
+  readonly commandQueue: "watch" | "on" | null;
   readonly projects: readonly string[];
   /** The carried stdio MCP servers that the box can share, sorted. Empty when the read failed. */
   readonly stdioServers: readonly string[];
@@ -173,8 +173,10 @@ function parseValue(key: Exclude<ConfigKey, "notifications.agents">, values: rea
       return value;
     }
     case "command_queue":
-      if (values.length !== 1 || values[0] !== "watch") throw new FerryError("usage", "invalid command_queue. Use watch. ferry config unset command_queue turns it off.");
-      return "watch";
+      if (values.length !== 1 || (values[0] !== "watch" && values[0] !== "on")) {
+        throw new FerryError("usage", "invalid command_queue. Use watch or on. ferry config unset command_queue turns it off.");
+      }
+      return values[0];
     case "mcp_gateway_shared":
       if (!values.every(isServerName)) throw new FerryError("usage", "invalid mcp_gateway_shared. Give stdio MCP server names, such as context7.");
       return [...new Set(values)];

@@ -1,10 +1,10 @@
 /**
- * The command queue of a box with `command_queue = "watch"` in
- * `[box.<name>]`, from the operator machine (#328).
+ * The command queue of a box with `command_queue` in `[box.<name>]`, from the
+ * operator machine (#328). `watch` only records. `on` also holds commands.
  *
  * - Sync installs and starts `ferry-command-queue.service`, which runs the
- *   hidden command `ferry queue-watch`. When the key goes off, sync removes
- *   the unit and `~/.ferry/queue`.
+ *   hidden command `ferry queue-watch`, with `--hold` for `on`. When the key
+ *   goes off, sync removes the unit, `~/.ferry/queue`, and the hooks.
  * - `ferry ps` reads the live state file with its process probe.
  * - `ferry queue` reads the history with the hidden `ferry queue-history`.
  *
@@ -21,6 +21,11 @@ import { redactTokens, redactUrlCredentials } from "../manifest.ts";
 import { replaceControlCharacters } from "../progress.ts";
 import { unitPath } from "../tools/path.ts";
 import { systemdService, type UserService } from "../watch-service.ts";
+import { CODEX_HOOKS_FILE } from "../messaging/hooks.ts";
+import { addCodexQueueHookScript, removeQueueHookScript } from "./hooks.ts";
+
+/** `watch` changes no process. `on` holds a heavy command before it starts. */
+export type QueueMode = "watch" | "on";
 
 /** The history of the queue, relative to the box home. */
 export const QUEUE_DIR = ".ferry/queue";
@@ -34,7 +39,7 @@ export const QUEUE_SERVICE: UserService = {
   label: "dev.ferry.command-queue",
   log: "ferry-command-queue.log",
   unit: "ferry-command-queue.service",
-  description: "Ferry command queue (watch only)",
+  description: "Ferry command queue",
   args: ["queue-watch"],
   restart: "on-failure",
 };
@@ -50,25 +55,32 @@ export type QueueCommand = {
   /** The CPUs that the command used on average since its start. */
   readonly cores: number;
   readonly heavy: boolean;
-  /** What the queue would do with the command. In watch-only mode, each command runs. */
-  readonly state: "running" | "would-wait" | "would-slow" | "would-pause";
+  /**
+   * `waiting` is a command that the queue holds. The `would-` states are what
+   * the queue would do. A command in such a state runs.
+   */
+  readonly state: "running" | "waiting" | "would-wait" | "would-slow" | "would-pause";
   readonly reason: "cpu" | "memory" | null;
-  /** How long the queue would have held the command. */
+  /** How long the queue held the command. In watch-only mode, how long it would have held it. */
   readonly waitSeconds: number;
 };
 
 export type QueueLive = {
   readonly schemaVersion: 1;
-  readonly mode: "watch";
+  readonly mode: QueueMode;
   readonly updatedAt: string;
   readonly cpus: number;
   readonly cpuPressure: number | null;
   readonly memory: { readonly totalKiB: number; readonly availableKiB: number };
   readonly overloaded: boolean;
   readonly commands: readonly QueueCommand[];
+  /** The harnesses with an agent whose commands do not go through the queue, for example because Codex has not trusted the hook. Always empty in watch-only mode. */
+  readonly unmanaged: readonly string[];
 };
 
 export type QueueHistory = {
+  /** The mode of the newest run. The numbers count only the runs of this mode. */
+  readonly mode: QueueMode;
   readonly since: string;
   readonly runs: number;
   readonly heavy: number;
@@ -94,17 +106,31 @@ const HAS_QUEUE = `${BOX_FERRY} queue-watch --help 2>/dev/null | grep -q '^Usage
 
 type QueueLink = { run(command: string, options?: RunOptions): Promise<LinkResult> };
 
+/** The Ferry of 0.14.0 has only the watch-only mode. */
+const HAS_HOLD = `${BOX_FERRY} queue-watch --help 2>/dev/null | grep -q -- '--hold'`;
+
 /**
  * Write the unit and start it. A changed unit restarts the service. Prints
- * `missing` without Ferry on the box, `old` when the Ferry of the box has no
- * queue, else `running` or `stopped`.
+ * `missing` without Ferry on the box, `old` when the Ferry of the box does
+ * not have the mode, else `running` or `stopped`. With `codexHooks`, the mode
+ * `on` adds the Codex hook to that file, and the mode `watch` removes it.
+ * Before the state, it prints `no-curl` when the hooks cannot reach the
+ * service, and `no-jq` or `hooks-failed` when it could not change the file.
  */
-export function enableQueueCommand(remoteHome: string, pathDirs: readonly string[]): string {
-  const unit = systemdService(QUEUE_SERVICE, [`${remoteHome}/.local/bin/ferry`], unitPath(pathDirs), undefined);
+export function enableQueueCommand(remoteHome: string, pathDirs: readonly string[], mode: QueueMode = "watch", codexHooks: string | null = null): string {
+  const service = mode === "on" ? { ...QUEUE_SERVICE, args: [...QUEUE_SERVICE.args, "--hold"] } : QUEUE_SERVICE;
+  const unit = systemdService(service, [`${remoteHome}/.local/bin/ferry`], unitPath(pathDirs), undefined);
   const name = QUEUE_SERVICE.unit;
   return [
     `[ -f "$HOME/.ferry/box.json" ] && [ -x ${BOX_FERRY} ] || { echo missing; exit 0; }`,
-    `${HAS_QUEUE} || { echo old; exit 0; }`,
+    `${mode === "on" ? HAS_HOLD : HAS_QUEUE} || { echo old; exit 0; }`,
+    ...(mode === "on" ? ["command -v curl >/dev/null 2>&1 || echo no-curl"] : []),
+    ...(codexHooks === null
+      ? []
+      : [
+          `o=$(sh -c ${quoteShell(mode === "on" ? addCodexQueueHookScript(codexHooks) : removeQueueHookScript(codexHooks, "codex"))})`,
+          ...(mode === "on" ? ['case "$o" in J*) echo no-jq;; E*|S*) echo hooks-failed;; esac'] : []),
+        ]),
     `u=${UNIT_FILE}`,
     'mkdir -p "${u%/*}" || exit 1',
     `printf '%s' ${quoteShell(unit)} > "$u.tmp" || exit 1`,
@@ -120,11 +146,12 @@ export function enableQueueCommand(remoteHome: string, pathDirs: readonly string
   ].join("\n");
 }
 
-/** Stop and remove the unit and the history. Prints `removed`, or nothing on a box without the queue. */
+/** Stop and remove the unit, the history, and the Codex hook. The settings merge of sync removes the Claude hook. Prints `removed`, or nothing on a box without the queue. */
 export const DISABLE_QUEUE_COMMAND = [
   `u=${UNIT_FILE}`,
   `d="$HOME/${QUEUE_DIR}"`,
   '[ -e "$u" ] || [ -e "$d" ] || exit 0',
+  `[ ! -f "$HOME/${CODEX_HOOKS_FILE}" ] || (cd "$HOME" && sh -c ${quoteShell(removeQueueHookScript(CODEX_HOOKS_FILE, "codex"))}) >/dev/null 2>&1`,
   `systemctl --user disable --now ${QUEUE_SERVICE.unit} >/dev/null 2>&1`,
   'rm -f "$u" || exit 1',
   "systemctl --user daemon-reload >/dev/null 2>&1",
@@ -137,10 +164,22 @@ export const RESTART_QUEUE_COMMAND = `{ [ ! -f ${UNIT_FILE} ] || systemctl --use
 
 export type QueueSyncState = "missing" | "old" | "running" | "stopped";
 
-export async function enableQueue(link: QueueLink, remoteHome: string, pathDirs: readonly string[]): Promise<QueueSyncState> {
-  const state = (await output(link, enableQueueCommand(remoteHome, pathDirs))).trim();
-  if (state === "missing" || state === "old" || state === "running" || state === "stopped") return state;
-  throw new Error("the box gave an unexpected answer");
+export async function enableQueue(
+  link: QueueLink,
+  remoteHome: string,
+  pathDirs: readonly string[],
+  mode: QueueMode,
+  codexHooks: string | null,
+): Promise<{ readonly state: QueueSyncState; readonly warnings: readonly string[] }> {
+  const lines = (await output(link, enableQueueCommand(remoteHome, pathDirs, mode, codexHooks))).trim().split(/\r?\n/);
+  const state = lines.pop();
+  if (state !== "missing" && state !== "old" && state !== "running" && state !== "stopped") throw new Error("the box gave an unexpected answer");
+  const warnings = {
+    "no-curl": "curl is not on the box, so the queue holds no command. Install curl on the box.",
+    "no-jq": "jq is not on the box, so Codex commands do not go through the queue. Install jq on the box, then run ferry sync.",
+    "hooks-failed": "Ferry could not add the hook to ~/.codex/hooks.json on the box, so Codex commands do not go through the queue. Make sure that the file has valid JSON.",
+  };
+  return { state, warnings: Object.entries(warnings).flatMap(([code, text]) => (lines.includes(code) ? [text] : [])) };
 }
 
 /** True when the box had the queue. */
@@ -167,11 +206,11 @@ export function parseQueueState(stdout: string): QueueLive | null {
   } catch {
     return null;
   }
-  if (!isRecord(value) || value.mode !== "watch" || !isRecord(value.memory) || !Array.isArray(value.commands)) return null;
+  if (!isRecord(value) || (value.mode !== "watch" && value.mode !== "on") || !isRecord(value.memory) || !Array.isArray(value.commands)) return null;
   const pressure = value.cpuPressure;
   return {
     schemaVersion: 1,
-    mode: "watch",
+    mode: value.mode,
     updatedAt: text(value.updatedAt),
     cpus: number(value.cpus),
     cpuPressure: typeof pressure === "number" ? pressure : null,
@@ -186,10 +225,11 @@ export function parseQueueState(stdout: string): QueueLive | null {
       memoryKiB: number(command.memoryKiB),
       cores: number(command.cores),
       heavy: command.heavy === true,
-      state: command.state === "would-wait" || command.state === "would-slow" || command.state === "would-pause" ? command.state : "running",
+      state: command.state === "waiting" || command.state === "would-wait" || command.state === "would-slow" || command.state === "would-pause" ? command.state : "running",
       reason: command.reason === "cpu" || command.reason === "memory" ? command.reason : null,
       waitSeconds: number(command.waitSeconds),
     })),
+    unmanaged: Array.isArray(value.unmanaged) ? value.unmanaged.map(text) : [],
   };
 }
 
@@ -253,6 +293,7 @@ function parseHistory(stdout: string): QueueHistory | null | undefined {
   if (value === null) return null;
   if (!isRecord(value) || !isRecord(value.held) || !Array.isArray(value.commands)) return undefined;
   return {
+    mode: value.mode === "on" ? "on" : "watch",
     since: text(value.since),
     runs: number(value.runs),
     heavy: number(value.heavy),
@@ -276,10 +317,10 @@ export function queueReportLines(report: QueueReport): string[] {
   return report.boxes.flatMap((box) => {
     if (!box.online) return [`${box.name}: offline (${box.error ?? "unknown error"})`];
     if (box.history === null) return [`${box.name}: not available (${box.error ?? "unknown error"})`];
-    const { runs, heavy, held, slowed, paused, commands } = box.history;
+    const { mode, runs, heavy, held, slowed, paused, commands } = box.history;
     return [
-      `${box.name} (watch only, last ${report.days} ${report.days === 1 ? "day" : "days"}): ${runs} commands, ${heavy} heavy`,
-      `  The queue would hold ${held.runs}, for ${held.medianSeconds} s in the median and ${held.longestSeconds} s at most.`,
+      `${box.name} (${mode === "on" ? "queue on" : "watch only"}, last ${report.days} ${report.days === 1 ? "day" : "days"}): ${runs} commands, ${heavy} heavy`,
+      `  The queue ${mode === "on" ? "held" : "would hold"} ${held.runs}, for ${held.medianSeconds} s in the median and ${held.longestSeconds} s at most.`,
       `  It would slow down ${slowed} and pause ${paused}.`,
       ...table([
         ["COMMAND", "RUNS", "HELD", "WAIT", "TIME", "PEAK", "CPUS", "PROJECT"],
@@ -294,7 +335,7 @@ export function queueReportLines(report: QueueReport): string[] {
 
 /** The counts of the queue in the brief status report. */
 export type QueueSummary = {
-  readonly mode: "watch";
+  readonly mode: QueueMode;
   /** The commands that run. In watch-only mode, this includes the commands that would wait. */
   readonly running: number;
   readonly waiting: number;
@@ -302,10 +343,10 @@ export type QueueSummary = {
 };
 
 export function queueSummary(queue: QueueLive): QueueSummary {
-  const waiting = queue.commands.filter((command) => command.state === "would-wait");
+  const waiting = queue.commands.filter((command) => command.state === "waiting" || command.state === "would-wait");
   return {
     mode: queue.mode,
-    running: queue.commands.length,
+    running: queue.commands.filter((command) => command.state !== "waiting").length,
     waiting: waiting.length,
     longestWaitSeconds: Math.max(0, ...waiting.map((command) => command.waitSeconds)),
   };
@@ -314,25 +355,35 @@ export function queueSummary(queue: QueueLive): QueueSummary {
 /** The queue part of a box in `ferry ps`. */
 export function queueStateLines(queue: QueueLive | null): string[] {
   if (queue === null) return [`  Command queue: ${QUEUE_SERVICE.unit} does not run. Run ferry sync.`];
-  const waiting = queue.commands.filter((command) => command.state === "would-wait").length;
+  const { mode, running, waiting } = queueSummary(queue);
   return [
-    `  Command queue (watch only): ${queue.commands.length} running, ${waiting} would wait${queue.overloaded ? ", the box is overloaded" : ""}`,
+    `  Command queue${mode === "on" ? "" : " (watch only)"}: ${running} running, ${waiting} ${mode === "on" ? "waiting" : "would wait"}${queue.overloaded ? ", the box is overloaded" : ""}`,
+    ...queue.unmanaged.map((harness) => `  ${unmanagedText(harness)}`),
     ...(queue.commands.length === 0
       ? []
       : table([
           ["COMMAND", "HARNESS", "PID", "MEMORY", "CPUS", "QUEUE", "PROJECT"],
           ...queue.commands.map((command) => [
-            command.label, command.harness, String(command.agentPid), formatMemory(command.memoryKiB), String(command.cores), decision(command), command.project ?? "-",
+            command.label, command.harness, String(command.agentPid), formatMemory(command.memoryKiB), String(command.cores), decision(command, mode), command.project ?? "-",
           ]),
         ])),
   ];
 }
 
-function decision(command: QueueCommand): string {
+/** Why the commands of a harness do not wait, and what to do. */
+function unmanagedText(harness: string): string {
+  return harness === "codex"
+    ? "The commands of a Codex session do not go through the queue. Open /hooks in Codex on the box, trust the Ferry hook, and start the session again."
+    : `The commands of a ${harness} session do not go through the queue. Start the session again to load the hook.`;
+}
+
+function decision(command: QueueCommand, mode: QueueMode): string {
+  if (command.state === "waiting") return `waits for ${command.reason} (${command.waitSeconds} s)`;
   if (command.state === "would-wait") return `would wait for ${command.reason} (${command.waitSeconds} s)`;
   if (command.state === "would-pause") return "would pause";
   if (command.state === "would-slow") return "would slow down";
-  return command.waitSeconds > 0 ? `would start after ${command.waitSeconds} s` : "-";
+  if (command.waitSeconds === 0) return "-";
+  return mode === "on" ? `waited ${command.waitSeconds} s` : `would start after ${command.waitSeconds} s`;
 }
 
 function table(rows: readonly (readonly string[])[]): string[] {

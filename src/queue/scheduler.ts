@@ -1,10 +1,11 @@
 /**
- * The policy of the command queue (#328), without I/O. In watch-only mode,
- * the service gives it one sample each second, and it records which commands
- * the queue would hold, slow down, or pause. It changes no process.
+ * The policy of the command queue (#328), without I/O. The service gives it
+ * one sample each second, and it decides which commands the queue holds. It
+ * also records which ones the queue would slow down or pause.
  *
- * A held command runs in watch-only mode. The policy takes the memory of a
- * held command out of the sample, as if the command did not run yet.
+ * In the mode `on`, a request of a hook waits here before its command starts.
+ * In the mode `watch`, a held command runs. The policy then takes its memory
+ * out of the sample, as if the command did not run yet.
  */
 
 /** What a command usually needs, from its last runs. */
@@ -20,9 +21,15 @@ export type SampledCommand = {
   readonly startedAt: number;
   readonly cpuMs: number;
   readonly memoryKiB: number;
+  /** A command that did not start: its hook waits for the queue. */
+  readonly requested?: true;
+  /** The hold of the request that this command had before it started. */
+  readonly waited?: { readonly reason: HoldReason; readonly ms: number };
 };
 
 export type Sample = {
+  /** `on` holds only requests. `watch` decides about each command when it first sees it. */
+  readonly mode?: "watch" | "on";
   readonly now: number;
   readonly cpus: number;
   readonly totalKiB: number;
@@ -107,10 +114,13 @@ export function step(
     if (old) return { ...old, ...command, cpuMs: Math.max(old.cpuMs, command.cpuMs), peakKiB: Math.max(old.peakKiB, command.memoryKiB) };
     fresh.add(command.id);
     const { heavy, expected } = classify(command.label, history(command), sample.cpus);
-    return { ...command, peakKiB: command.memoryKiB, heavy, expected, held: null, firstHeld: null, waitMs: 0, slowed: false, paused: false };
+    return {
+      ...command, peakKiB: command.memoryKiB, heavy, expected, held: null,
+      firstHeld: command.waited?.reason ?? null, waitMs: command.waited?.ms ?? 0, slowed: false, paused: false,
+    };
   });
 
-  const waiting = (command: TrackedCommand) => fresh.has(command.id) || command.held !== null;
+  const waiting = (command: TrackedCommand) => (fresh.has(command.id) && (sample.mode !== "on" || command.requested === true)) || command.held !== null;
   const heavy = commands.filter((command) => command.heavy);
   const running = heavy.filter((command) => !waiting(command));
   const queue = heavy.filter(waiting);
@@ -146,12 +156,15 @@ export function step(
   };
 }
 
-/** Why `command` cannot start next to the `running` heavy commands, or null. `held` has all commands that do not run yet, with `command`. */
+/**
+ * Why `command` cannot start next to the `running` heavy commands, or null. `held` has all commands that do not run yet, with `command`.
+ * Without a running heavy command, a wait frees nothing, so the command starts.
+ */
 function blocked(command: TrackedCommand, running: readonly TrackedCommand[], held: readonly TrackedCommand[], sample: Sample): HoldReason | null {
+  if (running.length === 0) return null;
   const available = sample.availableKiB + held.reduce((sum, other) => sum + other.memoryKiB, 0);
   const growth = running.reduce((sum, other) => sum + Math.max(0, other.expected.peakKiB - other.memoryKiB), 0);
   if (available - growth - command.expected.peakKiB < sample.totalKiB * RESERVE) return "memory";
-  // One heavy command can always use the CPUs, also when it needs more than the box has.
   const cores = running.reduce((sum, other) => sum + other.expected.cores, 0);
-  return running.length > 0 && cores + command.expected.cores > sample.cpus ? "cpu" : null;
+  return cores + command.expected.cores > sample.cpus ? "cpu" : null;
 }

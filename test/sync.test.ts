@@ -628,6 +628,43 @@ describe("runSync", () => {
     }
   });
 
+  test("adds the hook of the command queue to the box settings only with command_queue = \"on\"", async () => {
+    const mergeCommand = async (commandQueue: "watch" | "on" | undefined) => {
+      const commands: string[] = [];
+      const link = {
+        run: async (command: string) => {
+          commands.push(command);
+          return { ok: true as const, address: "box", stdout: command.startsWith("printf") ? "/srv/ferry\n" : "", stderr: "" };
+        },
+      };
+      await runSync(
+        { home: "/operator" },
+        {
+          readConfig: () => ({ ...config, host: undefined, boxes: [{ name: "a", host: config.host, ...(commandQueue ? { commandQueue } : {}) }] }),
+          publisher: () => "operator-machine",
+          readSeed: () => ({
+            ...seed,
+            settings: [{ harness: "claude", bytes: Buffer.from(JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "paseo hooks claude stop" }] }] } })) }],
+          }),
+          createLink: () => link,
+          writePlan: () => {},
+          warn: () => {},
+          acquireStoreLock: async () => () => {},
+          acquireLock: () => () => {},
+          openStore: async () => ({ path: "/operator/.ferry/store", publish: async () => ({ published: true, tip: "abc123" }) }),
+          apply: async (input) => ({ checkout: input.checkout, targetHome: input.targetHome, actions: [], unmanaged: [], managed: { instructionFiles: [], skillRoots: [], roots: [] } }),
+          adopt: () => {},
+        },
+      );
+      return commands.find((command) => command.includes("settings.json")) ?? "";
+    };
+
+    const on = await mergeCommand("on");
+    expect(on).toContain("paseo hooks claude stop");
+    expect(on).toContain("http://ferry/hold/claude/");
+    for (const off of [await mergeCommand(undefined), await mergeCommand("watch")]) expect(off).not.toContain("http://ferry/hold/");
+  });
+
   test("with [notifications] agents = true, warns when the Ferry of the box cannot run the hooks", async () => {
     const warnings = async (probe: string, ferryVersion: string) => {
       const lines: string[] = [];

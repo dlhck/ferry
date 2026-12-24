@@ -29,7 +29,7 @@ export type ResolvedBox = {
   /** `agent_memory_max` of the box, or null for no limit. */
   readonly agentMemoryMax: string | null;
   /** `command_queue` of the box, or null when it is off. */
-  readonly commandQueue: "watch" | null;
+  readonly commandQueue: "watch" | "on" | null;
   /** True when `mcp_gateway = true` in `[box.<name>]`. */
   readonly mcpGateway: boolean;
   /** `mcp_gateway_shared` of the box, or none. */

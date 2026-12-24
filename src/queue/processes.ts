@@ -51,16 +51,10 @@ export class ProcessReader {
       if (list) list.push(entry);
       else children.set(entry.ppid, [entry]);
     }
-    const inAgent = (entry: Process): boolean => {
-      for (let parent = byPid.get(entry.ppid), depth = 0; parent && depth < 100; parent = byPid.get(parent.ppid), depth += 1) {
-        if (this.#identity(parent).harness !== null) return true;
-      }
-      return false;
-    };
     const commands: SampledCommand[] = [];
     for (const agent of processes) {
       const harness = this.#identity(agent).harness;
-      if (!harness?.shellCommands || inAgent(agent)) continue;
+      if (!harness?.shellCommands || this.#agentAbove(agent, byPid) !== null) continue;
       for (const child of children.get(agent.pid) ?? []) {
         const command = this.#command(child, agent, harness.shellCommands);
         if (command === null) continue;
@@ -90,6 +84,31 @@ export class ProcessReader {
       cpuPressure: pressure === null ? null : Number(/^some avg10=([\d.]+)/m.exec(pressure)?.[1] ?? 0),
       commands,
     };
+  }
+
+  /**
+   * The outermost agent of the process `pid`, or null. `nested` is true for
+   * an agent that runs in a command of another agent.
+   */
+  agentOf(pid: number): { readonly agentPid: number; readonly nested: boolean } | null {
+    const byPid = new Map(this.#processes().map((entry) => [entry.pid, entry]));
+    const start = byPid.get(pid);
+    let agent = start === undefined ? null : this.#identity(start).harness !== null ? start : this.#agentAbove(start, byPid);
+    if (agent === null) return null;
+    let nested = false;
+    for (let above = this.#agentAbove(agent, byPid); above !== null; above = this.#agentAbove(above, byPid)) {
+      nested = true;
+      agent = above;
+    }
+    return { agentPid: agent.pid, nested };
+  }
+
+  /** The nearest agent above a process, or null. */
+  #agentAbove(entry: Process, byPid: ReadonlyMap<number, Process>): Process | null {
+    for (let parent = byPid.get(entry.ppid), depth = 0; parent && depth < 100; parent = byPid.get(parent.ppid), depth += 1) {
+      if (this.#identity(parent).harness !== null) return parent;
+    }
+    return null;
   }
 
   #processes(): Process[] {
@@ -132,7 +151,7 @@ export class ProcessReader {
     const known = this.#commands.get(key(child));
     if (known !== undefined) return known;
     const text = this.#commandText(child, agent, rule);
-    const command = text === null ? null : { label: commandLabel(text), project: this.#project(child.pid) };
+    const command = text === null ? null : { label: commandLabel(text), project: this.#cwd(child.pid) };
     this.#commands.set(key(child), command);
     return command;
   }
@@ -153,22 +172,11 @@ export class ProcessReader {
     return /^-l?c$/.test(command[1] ?? "") && command.length === 3 ? command[2]! : command.map((arg) => `'${arg.replaceAll("'", "")}'`).join(" ");
   }
 
-  /** The main checkout of the working directory, so that all worktrees of a repository have one history. */
-  #project(pid: number): string | null {
-    let cwd: string;
+  #cwd(pid: number): string | null {
     try {
-      cwd = readlinkSync(join(this.proc, String(pid), "cwd"));
+      return projectOf(readlinkSync(join(this.proc, String(pid), "cwd")));
     } catch {
       return null;
-    }
-    for (let directory = cwd; ; directory = dirname(directory)) {
-      const git = join(directory, ".git");
-      try {
-        if (statSync(git).isDirectory()) return directory;
-        const target = /^gitdir: (.+)\/\.git\/worktrees\/[^/]+$/m.exec(readFileSync(git, "utf8"))?.[1];
-        return target ?? directory;
-      } catch {}
-      if (directory === dirname(directory)) return cwd;
     }
   }
 
@@ -189,6 +197,19 @@ export class ProcessReader {
     } catch {
       return null;
     }
+  }
+}
+
+/** The main checkout of a working directory, so that all worktrees of a repository have one history. */
+export function projectOf(cwd: string): string {
+  for (let directory = cwd; ; directory = dirname(directory)) {
+    const git = join(directory, ".git");
+    try {
+      if (statSync(git).isDirectory()) return directory;
+      const target = /^gitdir: (.+)\/\.git\/worktrees\/[^/]+$/m.exec(readFileSync(git, "utf8"))?.[1];
+      return target ?? directory;
+    } catch {}
+    if (directory === dirname(directory)) return cwd;
   }
 }
 

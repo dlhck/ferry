@@ -63,7 +63,7 @@ struct ConfigReport: Decodable, Sendable {
         let mcpGateway: Bool
         let mcpGatewayShared: [String]
         let agentMemoryMax: String?
-        /// `watch`, or nil when the command queue is off or the Ferry is older.
+        /// `watch` or `on`, or nil when the command queue is off or the Ferry is older.
         let commandQueue: String?
         let projects: [String]
         /// The carried stdio MCP servers that the box can share through the gateway.

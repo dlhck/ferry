@@ -37,12 +37,14 @@ describe("command queue policy", () => {
 
   test("the memory of a held command counts as free, because the command would not run yet", () => {
     const history = (entry: SampledCommand) => usual({ peakKiB: 10 * GIB, cores: entry.id === "a" ? 8 : 1 });
-    const first = [command("a", { startedAt: 0 }), command("b", { agentPid: 2, startedAt: 1 })];
-    const order = (entry: SampledCommand) => ({ ...history(entry), seconds: entry.id === "a" ? 1 : 60 });
-    const grown = [command("a", { memoryKiB: 10 * GIB }), command("b", { agentPid: 2, startedAt: 1, memoryKiB: 9 * GIB })];
+    const order = (entry: SampledCommand) => ({ ...history(entry), cores: entry.id === "a" ? 7 : 1, seconds: { a: 1, c: 2 }[entry.id] ?? 60 });
+    const other = command("c", { agentPid: 3, memoryKiB: 10 * GIB });
+    const first = [command("a", { startedAt: 0 }), other, command("b", { agentPid: 2, startedAt: 1 })];
+    const grown = [other, command("b", { agentPid: 2, startedAt: 1, memoryKiB: 9 * GIB })];
+    expect(run([sample(1000, first)], order).held).toEqual({ b: "cpu" });
     // The first command ends: b holds 9 GiB of the 5 + 9 GiB, and needs 10 GiB with a reserve of 4 GiB.
-    expect(run([sample(1000, first), sample(2000, grown), sample(3000, grown.slice(1), { availableKiB: 5 * GIB })], order).held).toEqual({});
-    expect(run([sample(1000, first), sample(2000, grown), sample(3000, grown.slice(1), { availableKiB: 4 * GIB })], order).held).toEqual({ b: "memory" });
+    expect(run([sample(1000, first), sample(2000, grown, { availableKiB: 5 * GIB })], order).held).toEqual({});
+    expect(run([sample(1000, first), sample(2000, grown, { availableKiB: 4 * GIB })], order).held).toEqual({ b: "memory" });
   });
 
   test("agents take turns, so one agent with many commands does not block another", () => {
@@ -60,6 +62,17 @@ describe("command queue policy", () => {
     const { state, held } = run([sample(1000, commands), sample(MAX_WAIT_MS + 2, commands)]);
     expect(held).toEqual({});
     expect(state.commands[2]!.waitMs).toBe(MAX_WAIT_MS);
+  });
+
+  test("a command starts when no heavy command runs, because a wait would free nothing", () => {
+    expect(run([sample(1000, [command("a")], { availableKiB: 0 })]).held).toEqual({});
+  });
+
+  test("in the mode on, only a request waits, and a command that runs already counts as running", () => {
+    const on = (commands: SampledCommand[]) => sample(1000, commands, { mode: "on" });
+    const two = [command("a"), command("b", { startedAt: 1 })];
+    expect(run([on([...two, command("c", { startedAt: 2 })])]).held).toEqual({});
+    expect(run([on([...two, command("c", { startedAt: 2, requested: true })])]).held).toEqual({ c: "cpu" });
   });
 
   test("a light command never waits, also on a full box", () => {

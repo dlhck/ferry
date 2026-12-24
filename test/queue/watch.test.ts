@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -154,6 +155,22 @@ describe("runQueueWatch", () => {
     store.close();
   });
 
+  test("a history of 0.14.0 gets the new column, and the numbers of the two modes do not mix", () => {
+    const home = temporary();
+    mkdirSync(join(home, ".ferry/queue"), { recursive: true });
+    const old = new Database(join(home, ".ferry/queue/history.sqlite"));
+    old.run(`CREATE TABLE runs (started_at INTEGER NOT NULL, harness TEXT NOT NULL, project TEXT, label TEXT NOT NULL, duration_ms INTEGER NOT NULL,
+      cpu_ms INTEGER NOT NULL, peak_kib INTEGER NOT NULL, heavy INTEGER NOT NULL, held TEXT, wait_ms INTEGER NOT NULL, slowed INTEGER NOT NULL, paused INTEGER NOT NULL)`);
+    old.run("INSERT INTO runs VALUES (1, 'claude', '/p', 'tsc', 1000, 1000, 5, 1, 'cpu', 9000, 0, 0)");
+    old.close();
+    expect(readHistory(home, 0)).toMatchObject({ mode: "watch", runs: 1, held: { runs: 1 } });
+
+    const store = new QueueStore(home);
+    store.record({ ...command("a", { startedAt: 5000 }), peakKiB: 5, heavy: true, expected: { runs: 0, peakKiB: 0, cores: 0, seconds: 0 }, held: null, firstHeld: null, waitMs: 0, slowed: false, paused: false }, 6000, "on");
+    store.close();
+    expect(readHistory(home, 0)).toMatchObject({ mode: "on", runs: 1, held: { runs: 0 } });
+  });
+
   test("a box without a history gives null, and the read creates no file", () => {
     const home = temporary();
     expect(readHistory(home, 0)).toBeNull();
@@ -201,6 +218,28 @@ describe("the box service", () => {
     expect(run(RESTART_QUEUE_COMMAND)).toEqual({ status: 0, stdout: "", calls: [] });
   });
 
+  test("the mode on starts the service with --hold and adds the Codex hook, and the mode watch and the removal take the hook away", () => {
+    const { home, run, unit } = box("Usage: ferry queue-watch [options] --hold");
+    const hooks = join(home, ".codex/hooks.json");
+    const enable = (mode: "on" | "watch") => run(enableQueueCommand(home, [], mode, hooks));
+
+    expect(enable("on")).toMatchObject({ status: 0, stdout: "running" });
+    expect(readFileSync(unit, "utf8")).toContain("queue-watch --hold\n");
+    expect(readFileSync(hooks, "utf8")).toContain("/hold/codex/");
+    expect(enable("watch").calls).toContain("--user restart ferry-command-queue.service");
+    expect(JSON.parse(readFileSync(hooks, "utf8"))).toEqual({});
+
+    enable("on");
+    expect(run(DISABLE_QUEUE_COMMAND)).toMatchObject({ status: 0, stdout: "removed" });
+    expect(JSON.parse(readFileSync(hooks, "utf8"))).toEqual({});
+  });
+
+  test("a Ferry with only the watch-only mode does not get the mode on", () => {
+    const { home, run, unit } = box();
+    expect(run(enableQueueCommand(home, [], "on"))).toEqual({ status: 0, stdout: "old", calls: [] });
+    expect(existsSync(unit)).toBe(false);
+  });
+
   test("a box without Ferry, or with an old Ferry, gets no unit", () => {
     for (const [help, answer] of [[null, "missing"], ["Usage: ferry [options] [command]", "old"]] as const) {
       const { home, run, unit } = box(help);
@@ -214,6 +253,7 @@ describe("the reports", () => {
   const live = {
     schemaVersion: 1, mode: "watch", updatedAt: "2026-01-02T12:00:00.000Z", cpus: 4, cpuPressure: 3, memory: { totalKiB: 10, availableKiB: 5 }, overloaded: false,
     commands: [{ harness: "claude", agentPid: 7, project: "/home/user/app", label: "bun test", startedAt: "2026-01-02T11:59:00.000Z", memoryKiB: 2048, cores: 1.5, heavy: true, state: "would-wait", reason: "cpu", waitSeconds: 12 }],
+    unmanaged: [] as string[],
   };
   const config = (queue: boolean) => ({
     version: 1 as const,
@@ -232,8 +272,13 @@ describe("the reports", () => {
     const on = await ps(true, run(QUEUE_STATE_COMMAND).stdout);
     expect(on.boxes[0]!.queue).toEqual(live as never);
     expect(psLines(on).join("\n")).toContain("would wait for cpu (12 s)");
+    const holding = { ...live, mode: "on", unmanaged: ["codex"], commands: [{ ...live.commands[0], state: "waiting" }] };
+    const text = psLines(await ps(true, `queue 1 ${JSON.stringify(holding)}`)).join("\n");
+    expect(text).toContain("Command queue: 0 running, 1 waiting");
+    expect(text).toContain("waits for cpu (12 s)");
+    expect(text).toContain("Open /hooks in Codex on the box");
     expect((await ps(false, "")).boxes[0]).not.toHaveProperty("queue");
-    expect(commands.map((command) => command.includes(QUEUE_STATE_COMMAND))).toEqual([true, false]);
+    expect(commands.map((command) => command.includes(QUEUE_STATE_COMMAND))).toEqual([true, true, false]);
     expect(psLines(await ps(true, "")).at(-1)).toContain("ferry-command-queue.service does not run");
   });
 
@@ -246,12 +291,13 @@ describe("the reports", () => {
   });
 
   test("ferry queue shows the history, and the reason for a box without one", async () => {
-    const history = { since: "x", runs: 9, heavy: 3, held: { runs: 2, medianSeconds: 5, longestSeconds: 40 }, slowed: 1, paused: 0, commands: [{ label: "tsc", project: "/p", runs: 4, held: 2, waitSeconds: 45, medianSeconds: 12.5, peakKiB: 3 * GIB, cores: 2.1 }] };
+    const history = { mode: "watch", since: "x", runs: 9, heavy: 3, held: { runs: 2, medianSeconds: 5, longestSeconds: 40 }, slowed: 1, paused: 0, commands: [{ label: "tsc", project: "/p", runs: 4, held: 2, waitSeconds: 45, medianSeconds: 12.5, peakKiB: 3 * GIB, cores: 2.1 }] };
     const report = async (queue: boolean, stdout: string) =>
       queueReportLines(await runQueueReport([], 7, { readConfig: () => config(queue), createLink: () => ({ run: async () => ({ ok: true, address: "a", stdout, stderr: "" }) }) })).join("\n");
 
     const text = await report(true, JSON.stringify({ ok: true, result: { history } }));
     expect(text).toContain("The queue would hold 2, for 5 s in the median and 40 s at most.");
+    expect(await report(true, JSON.stringify({ ok: true, result: { history: { ...history, mode: "on" } } }))).toContain("The queue held 2,");
     expect(text).toMatch(/tsc +4 +2 +45 s +12.5 s +3 GiB +2.1 +\/p/);
     expect(await report(false, "")).toContain("ferry config set command_queue watch --box a");
     expect(await report(true, "old\n")).toContain("ferry update --box a");

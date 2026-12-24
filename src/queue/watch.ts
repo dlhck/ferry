@@ -1,23 +1,34 @@
 /**
- * The watch-only service of the command queue on a box (#328). Each second it
- * reads the shell commands of the agents and lets the policy decide. It
- * writes the live state to a file in the runtime directory, which is in
- * memory, and one row for each command that ended to
- * `~/.ferry/queue/history.sqlite`. It changes no process.
+ * The service of the command queue on a box (#328). Each second it reads the
+ * shell commands of the agents and lets the policy decide. It writes the live
+ * state to a file in the runtime directory, which is in memory, and one row
+ * for each command that ended to `~/.ferry/queue/history.sqlite`. It changes
+ * no process.
+ *
+ * With `hold`, it also answers the hooks of the agents on a socket. A hook
+ * waits for the answer, so a command starts only after it. Each failure gives
+ * an answer or closes the socket, and then the command starts.
  */
 
 import { Database } from "bun:sqlite";
+import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { redactTokens, redactUrlCredentials } from "../manifest.ts";
 import { replaceControlCharacters } from "../progress.ts";
-import { EMPTY_STATE, step, type QueueState, type Sample, type SampledCommand, type TrackedCommand, type Usual } from "./scheduler.ts";
-import { QUEUE_DIR, STATE_FILE, type QueueCommand, type QueueHistory, type QueueLive } from "./service.ts";
+import { SOCKET_FILE } from "./hooks.ts";
+import { commandLabel } from "./label.ts";
+import { classify, EMPTY_STATE, step, type QueueState, type Sample, type SampledCommand, type TrackedCommand, type Usual } from "./scheduler.ts";
+import { QUEUE_DIR, STATE_FILE, type QueueCommand, type QueueHistory, type QueueLive, type QueueMode } from "./service.ts";
 
 const INTERVAL_MS = 1000;
 const KEEP_MS = 30 * 24 * 60 * 60_000;
 /** The runs that say what a command usually needs. */
 const LAST_RUNS = 20;
+/** A command starts immediately after its answer. A command that waits for an approval of the user frees its place after this time. */
+const START_MS = 15_000;
+/** The agent gets a note about a longer wait, so that it does not take the wait for a slow command. */
+const NOTE_MS = 5_000;
 
 export class QueueStore {
   readonly #db: Database;
@@ -34,17 +45,21 @@ export class QueueStore {
       started_at INTEGER NOT NULL, harness TEXT NOT NULL, project TEXT, label TEXT NOT NULL,
       duration_ms INTEGER NOT NULL, cpu_ms INTEGER NOT NULL, peak_kib INTEGER NOT NULL, heavy INTEGER NOT NULL,
       held TEXT, wait_ms INTEGER NOT NULL, slowed INTEGER NOT NULL, paused INTEGER NOT NULL)`);
+    // 0.14.0 made the table without this column, and all its runs are of the watch-only mode.
+    if (!this.#db.query<{ name: string }, []>("PRAGMA table_info(runs)").all().some((column) => column.name === "live")) {
+      this.#db.run("ALTER TABLE runs ADD COLUMN live INTEGER NOT NULL DEFAULT 0");
+    }
     this.#db.run("CREATE INDEX IF NOT EXISTS runs_key ON runs (label, project, started_at)");
     this.#db.run("CREATE INDEX IF NOT EXISTS runs_time ON runs (started_at)");
   }
 
-  record(command: TrackedCommand, endedAt: number): void {
+  record(command: TrackedCommand, endedAt: number, mode: QueueMode = "watch"): void {
     this.#db
-      .query("INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .query("INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(
         Math.round(command.startedAt), command.harness, command.project, command.label,
         Math.max(0, Math.round(endedAt - command.startedAt)), Math.round(command.cpuMs), command.peakKiB, Number(command.heavy),
-        command.firstHeld, Math.round(command.waitMs), Number(command.slowed), Number(command.paused),
+        command.firstHeld, Math.round(command.waitMs), Number(command.slowed), Number(command.paused), Number(mode === "on"),
       );
   }
 
@@ -70,8 +85,11 @@ export class QueueStore {
 
   /** The numbers since `since`, and the commands that would wait longest or use the most memory. */
   history(since: number, limit = 15): QueueHistory {
-    type Row = { project: string | null; label: string; duration_ms: number; cpu_ms: number; peak_kib: number; heavy: number; held: string | null; wait_ms: number; slowed: number; paused: number };
-    const rows = this.#db.query<Row, [number]>("SELECT * FROM runs WHERE started_at >= ?").all(since);
+    type Row = { project: string | null; label: string; duration_ms: number; cpu_ms: number; peak_kib: number; heavy: number; held: string | null; wait_ms: number; slowed: number; paused: number; live: number };
+    const all = this.#db.query<Row, [number]>("SELECT * FROM runs WHERE started_at >= ? ORDER BY started_at").all(since);
+    // A run that the queue would hold is not a run that it held, so the two modes do not mix.
+    const live = all.at(-1)?.live ?? 0;
+    const rows = all.filter((row) => row.live === live);
     const held = rows.filter((row) => row.held !== null);
     const groups = new Map<string, Row[]>();
     for (const row of rows) {
@@ -80,6 +98,7 @@ export class QueueStore {
     }
     const seconds = (list: readonly number[]) => Math.round(median(list) / 100) / 10;
     return {
+      mode: live === 1 ? "on" : "watch",
       since: new Date(since).toISOString(),
       runs: rows.length,
       heavy: rows.filter((row) => row.heavy === 1).length,
@@ -126,49 +145,161 @@ export type QueueWatchInput = {
   readonly log: (line: string) => void;
   readonly now?: () => number;
   readonly intervalMs?: number;
+  /** Hold the commands of the hooks. Without it, the service only records. */
+  readonly hold?: {
+    /** The outermost agent of a process. */
+    readonly agentOf: (pid: number) => { readonly agentPid: number; readonly nested: boolean } | null;
+    readonly projectOf: (cwd: string) => string;
+  };
+};
+
+/** A heavy command whose hook waits, or whose hook got its answer while the command did not appear in a sample yet. */
+type Request = {
+  readonly command: SampledCommand;
+  readonly answer: (body: string) => void;
+  admitted: { readonly at: number; readonly waited?: SampledCommand["waited"] } | null;
 };
 
 export async function runQueueWatch(input: QueueWatchInput): Promise<void> {
   const now = input.now ?? Date.now;
   const store = new QueueStore(input.home);
   const path = join(input.runtimeDir, STATE_FILE);
+  const mode: QueueMode = input.hold ? "on" : "watch";
+  const started = now();
+  const requests = new Map<string, Request>();
+  /** The agents that sent a request. The commands of the other agents do not go through the queue. */
+  const managed = new Set<number>();
   let state: QueueState = EMPTY_STATE;
-  let last = now();
+  let last = started;
+
+  const tick = (time: number): void => {
+    const read = input.sample(time);
+    const known = new Set(state.commands.map((command) => command.id));
+    const commands = read.commands.map((command): SampledCommand => {
+      if (known.has(command.id)) return command;
+      // The command of a request started, so the sampled command takes its place.
+      for (const [id, request] of requests) {
+        if (request.admitted === null || request.command.agentPid !== command.agentPid || request.command.label !== command.label) continue;
+        requests.delete(id);
+        return request.admitted.waited ? { ...command, waited: request.admitted.waited } : command;
+      }
+      return command;
+    });
+    for (const [id, request] of requests) if (request.admitted !== null && time - request.admitted.at > START_MS) requests.delete(id);
+
+    const sample: Sample = { ...read, mode, commands: [...commands, ...[...requests.values()].map((request) => request.command)] };
+    const next = step(state, sample, (command) => store.usual(command));
+    state = next.state;
+    for (const command of state.commands) {
+      const request = requests.get(command.id);
+      if (!request || request.admitted !== null || command.held !== null) continue;
+      request.admitted = { at: time, ...(command.firstHeld ? { waited: { reason: command.firstHeld, ms: command.waitMs } } : {}) };
+      request.answer(command.waitMs >= NOTE_MS ? note(command.waitMs) : "");
+    }
+    // A command that ended was in the last sample, so its end is between the two samples.
+    for (const command of next.ended) if (!command.requested) store.record(command, (last + time) / 2, mode);
+    const unmanaged = mode === "on" ? state.commands.filter((command) => !command.requested && command.startedAt > started && !managed.has(command.agentPid)) : [];
+    writeState(path, live(state, sample, mode, [...new Set(unmanaged.map((command) => command.harness))].sort()));
+    last = time;
+  };
+
+  const hold = async (request: globalThis.Request, { agentOf, projectOf }: NonNullable<QueueWatchInput["hold"]>): Promise<string> => {
+    const [, harness, parent] = /^\/hold\/([a-z-]+)\/(\d+)$/.exec(new URL(request.url).pathname) ?? [];
+    if (harness === undefined) return "";
+    const body = (await request.json()) as { cwd?: unknown; tool_input?: { command?: unknown } };
+    const text = body.tool_input?.command;
+    const agent = agentOf(Number(parent));
+    if (typeof text !== "string" || agent === null) return "";
+    managed.add(agent.agentPid);
+    // The command of the outer agent waits for this one, so a wait here could block both.
+    if (agent.nested) return "";
+    const time = now();
+    const command: SampledCommand = {
+      id: `request:${randomUUID()}`, harness, agentPid: agent.agentPid, project: typeof body.cwd === "string" ? projectOf(body.cwd) : null,
+      label: commandLabel(text), startedAt: time, cpuMs: 0, memoryKiB: 0, requested: true,
+    };
+    if (!classify(command.label, store.usual(command), 1).heavy || request.signal.aborted) return "";
+    return await new Promise<string>((resolve, reject) => {
+      requests.set(command.id, { command, answer: resolve, admitted: null });
+      // The user stopped the agent, or curl reached its limit.
+      request.signal.addEventListener("abort", () => {
+        if (requests.get(command.id)?.admitted === null) requests.delete(command.id);
+        resolve("");
+      });
+      try {
+        tick(time);
+      } catch (cause) {
+        requests.delete(command.id);
+        reject(cause);
+      }
+    });
+  };
+
+  const socket = join(input.runtimeDir, SOCKET_FILE);
+  let server: { stop(force: boolean): unknown } | null = null;
   let pruned = 0;
   let failed = false;
   try {
+    if (input.hold) {
+      const reader = input.hold;
+      // A service that crashed leaves its socket.
+      rmSync(socket, { force: true });
+      server = Bun.serve({
+        unix: socket,
+        fetch: async (request, server) => {
+          // A held request sends no data for minutes.
+          server.timeout(request, 0);
+          try {
+            return new Response(await hold(request, reader));
+          } catch {
+            return new Response("");
+          }
+        },
+      });
+      chmodSync(socket, 0o600);
+    }
     while (!input.signal.aborted) {
       const time = now();
       try {
-        const sample = input.sample(time);
-        const next = step(state, sample, (command) => store.usual(command));
-        state = next.state;
-        // A command that ended was in the last sample, so its end is between the two samples.
-        for (const command of next.ended) store.record(command, (last + time) / 2);
-        writeState(path, live(state, sample));
+        tick(time);
         if (time - pruned > 60 * 60_000) {
           store.prune(time);
           pruned = time;
         }
-        last = time;
         failed = false;
       } catch (cause) {
         // One log line for a run of failures, so that a full disk does not fill the journal.
         if (!failed) input.log(`The command queue could not take a sample: ${cause instanceof Error ? cause.message : String(cause)}`);
         failed = true;
+        // Without a sample, nothing can end a wait.
+        for (const request of requests.values()) request.answer("");
+        requests.clear();
       }
       await sleep(input.intervalMs ?? INTERVAL_MS, input.signal);
     }
   } finally {
+    // The open hooks get no answer, so their commands start.
+    server?.stop(true);
+    rmSync(socket, { force: true });
     rmSync(path, { force: true });
     store.close();
   }
 }
 
-function live(state: QueueState, sample: Sample): QueueLive {
+/** The hook output for a command that waited. Claude Code and Codex give the text to the agent. */
+function note(waitMs: number): string {
+  return JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      additionalContext: `Ferry held this command for ${Math.round(waitMs / 1000)} s before it started, because other heavy commands ran on this box. The command itself was not slow, and it needs no second run.`,
+    },
+  });
+}
+
+function live(state: QueueState, sample: Sample, mode: QueueMode, unmanaged: readonly string[]): QueueLive {
   return {
     schemaVersion: 1,
-    mode: "watch",
+    mode,
     updatedAt: new Date(sample.now).toISOString(),
     cpus: sample.cpus,
     cpuPressure: sample.cpuPressure,
@@ -185,10 +316,11 @@ function live(state: QueueState, sample: Sample): QueueLive {
         memoryKiB: command.memoryKiB,
         cores: Number(cores(command.cpuMs, sample.now - command.startedAt).toFixed(1)),
         heavy: command.heavy,
-        state: command.held !== null ? "would-wait" : command.paused ? "would-pause" : command.slowed ? "would-slow" : "running",
+        state: command.held !== null ? (command.requested ? "waiting" : "would-wait") : command.paused ? "would-pause" : command.slowed ? "would-slow" : "running",
         reason: command.held,
         waitSeconds: Math.round(command.waitMs / 1000),
       })),
+    unmanaged,
   };
 }
 

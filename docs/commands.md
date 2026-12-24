@@ -171,7 +171,7 @@ Commands:
   ps                                   List the agent processes on each box,
                                        with their memory and CPU
   queue [options]                      Show which agent commands the command
-                                       queue would hold on each box
+                                       queue held or would hold on each box
   usage [options]                      Show the tokens of the agents on each
                                        box, for each harness and project
   watch                                Watch the portable set and sync accepted
@@ -1311,14 +1311,15 @@ or a URL credential in a project path. An offline box gets one line with the
 reason, and Ferry continues with the other boxes. Ferry changes nothing on
 the box.
 
-A box with command_queue = "watch" also shows the shell commands of the
-agents, and what the command queue would do with each one. A command shows
-only its short name, such as bun test. Run ferry queue --help.
+A box with command_queue also shows the shell commands of the agents. With
+"on", it shows which commands wait. With "watch", it shows what the queue
+would do. A command shows only its short name, such as bun test. Run
+ferry queue --help.
 
 Options:
   -h, --help  display help for command
 
-With --json: { boxes: [{ name, online, error, agents: [{ harness, pid, project, startedAt, memoryKiB, cpuPercent, children }], queue }] }. queue is only there for a box with command_queue. It is null when the service does not run, else { schemaVersion: 1, mode, updatedAt, cpus, cpuPressure, memory: { totalKiB, availableKiB }, overloaded, commands: [{ harness, agentPid, project, label, startedAt, memoryKiB, cores, heavy, state, reason, waitSeconds }] }. state is running, would-wait, would-slow, or would-pause. reason is cpu, memory, or null.
+With --json: { boxes: [{ name, online, error, agents: [{ harness, pid, project, startedAt, memoryKiB, cpuPercent, children }], queue }] }. queue is only there for a box with command_queue. It is null when the service does not run, else { schemaVersion: 1, mode, unmanaged, updatedAt, cpus, cpuPressure, memory: { totalKiB, availableKiB }, overloaded, commands: [{ harness, agentPid, project, label, startedAt, memoryKiB, cores, heavy, state, reason, waitSeconds }] }. mode is watch or on. unmanaged has the harnesses whose commands do not go through the queue. state is running, waiting, would-wait, would-slow, or would-pause. reason is cpu, memory, or null.
 ```
 
 ## ferry queue
@@ -1326,15 +1327,17 @@ With --json: { boxes: [{ name, online, error, agents: [{ harness, pid, project, 
 ```text
 Usage: ferry queue [options]
 
-Show which agent commands the command queue would hold on each box.
+Show which agent commands the command queue held or would hold on each box.
 
-With command_queue = "watch" in [box.<name>], a service on the box records
-the shell commands of Claude Code and Codex: the duration, the CPU time, and
-the memory peak. It also records which commands a queue would hold, slow
-down, or pause. It changes no process, and each command runs as usual.
+With command_queue in [box.<name>], a service on the box records the shell
+commands of Claude Code and Codex: the duration, the CPU time, and the
+memory peak. With "on", it also holds a heavy command before it starts,
+until the box has room, for 5 minutes at most. With "watch", it only records
+which commands it would hold, and each command runs as usual.
 
-HELD is the number of runs that the queue would hold, and WAIT is the sum of
-their wait times. TIME is the median duration, PEAK the highest memory, and
+HELD is the number of runs that the queue held or would hold, and WAIT is
+the sum of their wait times. The numbers are of the current mode only. TIME is
+the median duration, PEAK the highest memory, and
 CPUS the median number of CPUs in use. A command shows only its short name,
 such as bun test, never its arguments. The box keeps the history for 30
 days. ferry ps shows the commands that run now.
@@ -1343,7 +1346,7 @@ Options:
   --days <days>  the number of days, from 1 to 30 (default: "7")
   -h, --help     display help for command
 
-With --json: { days, boxes: [{ name, online, error, history }] }. history is null when error has the reason, else { since, runs, heavy, held: { runs, medianSeconds, longestSeconds }, slowed, paused, commands: [{ label, project, runs, held, waitSeconds, medianSeconds, peakKiB, cores }] }.
+With --json: { days, boxes: [{ name, online, error, history }] }. history is null when error has the reason, else { mode, since, runs, heavy, held: { runs, medianSeconds, longestSeconds }, slowed, paused, commands: [{ label, project, runs, held, waitSeconds, medianSeconds, peakKiB, cores }] }.
 ```
 
 ## ferry usage
@@ -2029,7 +2032,7 @@ The keys:
   mcp_gateway           true or false. false removes the key.
   mcp_gateway_shared    zero or more stdio MCP server names.
   agent_memory_max      one systemd memory size, such as 6G, 512M, or 50%.
-  command_queue         watch. unset turns the queue off.
+  command_queue         watch or on. unset turns the queue off.
   projects              zero or more paths relative to the box home.
 
 A box key changes the [box.<name>] table of --box, else of default_box, else
@@ -2226,7 +2229,8 @@ the box name. Then it does these steps on the box, in this order:
 
   1. It removes the hooks of ferry notify from ~/.claude/settings.json. The
      other hooks stay. Without jq on the box, the hooks stay, and they do
-     nothing without Ferry.
+     nothing without Ferry. It does the same with the hook of the command
+     queue, also in ~/.codex/hooks.json.
   2. It stops and removes each ferry-*.service user service, such as
      ferry-paseo.service. A stopped service stops its agents.
   3. It removes each skill link, instruction file link, and root link that
@@ -2272,7 +2276,7 @@ Options:
   --dry-run    with --uninstall, print the plan and change nothing
   -h, --help   display help for command
 
-With --json: { name, defaultBoxRemoved, tunnelService, instructionFile }. tunnelService is the file of the tunnel user service that Ferry removed from this machine, or null. instructionFile is the per-box instruction file that stays on this machine, or null. With --uninstall, also uninstall: { dryRun, plan: { home, services, links: [{ path, link, backup }], notifyHooks, messagingHooks, profileBlock, paths, unsavedWork }, remaining }, or null when cancelled. notifyHooks has the settings files with the hooks of ferry notify. messagingHooks has the settings files with the hooks of agent messaging. unsavedWork is { checked, projects, unchecked } as in ferry status, or null when Ferry could not read it. The plan paths are relative to the box home. backup is the file that Ferry moves back to path, or null. remaining has the names that stay in ~/.ferry on the box. A dry run changes nothing.
+With --json: { name, defaultBoxRemoved, tunnelService, instructionFile }. tunnelService is the file of the tunnel user service that Ferry removed from this machine, or null. instructionFile is the per-box instruction file that stays on this machine, or null. With --uninstall, also uninstall: { dryRun, plan: { home, services, links: [{ path, link, backup }], notifyHooks, messagingHooks, queueHooks, profileBlock, paths, unsavedWork }, remaining }, or null when cancelled. notifyHooks has the settings files with the hooks of ferry notify. messagingHooks has the settings files with the hooks of agent messaging. queueHooks has the settings files with the hook of the command queue. unsavedWork is { checked, projects, unchecked } as in ferry status, or null when Ferry could not read it. The plan paths are relative to the box home. backup is the file that Ferry moves back to path, or null. remaining has the names that stay in ~/.ferry on the box. A dry run changes nothing.
 ```
 
 ### ferry box create
