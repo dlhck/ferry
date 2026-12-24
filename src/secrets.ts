@@ -56,7 +56,7 @@ const validName = (name: string) => NAME.test(name) && !name.startsWith("FERRY_S
 const SCOPE = "Every process started from a shell or service that loads these variables can access them. Values are plaintext for the box user, outside the snapshot.";
 
 /** Literal records. This file is data, and must never be sourced. */
-function validateValue(value: string): void {
+export function validateValue(value: string): void {
   const noncharacter = [...value].some((char) => {
     const point = char.codePointAt(0)!;
     return (point >= 0xfdd0 && point <= 0xfdef) || (point & 0xffff) >= 0xfffe;
@@ -168,7 +168,7 @@ END {
 }
 
 /** Suppress remote output and exceptions, which can include values even on failure. */
-async function safeRun(link: Pick<Link, "run">, command: string, options?: RunOptions): Promise<string> {
+export async function safeRun(link: Pick<Link, "run">, command: string, options?: RunOptions): Promise<string> {
   try {
     const result = await link.run(command, options);
     if (result.ok) return result.stdout;

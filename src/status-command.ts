@@ -270,7 +270,8 @@ function boxDependencies(
       .map((integration) => ({
         id: integration.id,
         name: integration.name,
-        health: () => integration.box.health(link, box.integrations),
+        health: () => integration.box.health(link, box.integrations, box.name),
+        ...(integration.box.brief ? { brief: () => integration.box.brief!(link, box.integrations, box.name) } : {}),
       })),
   };
 }

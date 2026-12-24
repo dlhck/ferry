@@ -66,6 +66,7 @@ function fakes(
       },
     }),
     home: () => home,
+    configFile: () => join(home, ".config", "sherlock", "config.json"),
     askPassword: async () => "s3cret-example",
     interactive: () => true,
     ...overrides,
@@ -288,20 +289,29 @@ describe("ferry integrations enable sherlock", () => {
     expect(changes).toEqual([]);
   });
 
-  test("with the sherlock executable, changes only the config", async () => {
+  test("with the sherlock executable, installs Sherlock on the box and changes the config", async () => {
     const changes: string[] = [];
 
     await runIntegrationCommand(
-      { action: "enable", name: "sherlock", yes: false, dryRun: false },
+      { action: "enable", name: "sherlock", yes: true, dryRun: false },
       {
-        integrations: [createSherlock({ which: () => "/usr/local/bin/sherlock" })],
+        integrations: [createSherlock({
+          which: () => "/usr/local/bin/sherlock",
+          runSherlock: async () => ({ exitCode: 0, stdout: "2.0.0\n", stderr: "" }),
+        })],
+        createLink: () => ({
+          run: async (command) => {
+            changes.push(command.includes("/v2.0.0/sherlock-$p") ? "install" : "read");
+            return { ...REACHED, stdout: command.includes("/v2.0.0/sherlock-$p") ? "installed\n" : "" };
+          },
+        }),
         readConfig: () => ({ ...CONFIG, boxes: undefined, host: { transport: "ssh", destination: "user@box.example" } }),
         setIntegration: (id, enabled) => changes.push(`${id}=${enabled}`),
         writeLine: () => {},
       },
     );
 
-    expect(changes).toEqual(["sherlock=true"]);
+    expect(changes).toEqual(["install", "read", "sherlock=true"]);
   });
 });
 

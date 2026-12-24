@@ -808,6 +808,7 @@ button.mi[aria-disabled=true]{color:rgba(0,0,0,.4);background:none}
       <div class="entry-head"><h3>Sherlock</h3><code>ferry integrations enable sherlock</code></div>
       <p>With <a href="https://github.com/michaelbromley/sherlock">Sherlock</a> on your machine, Ferry adds <code>ferry sherlock add &lt;name&gt; --box &lt;box&gt; --target &lt;host:port&gt; --type &lt;type&gt;</code>. It registers a Sherlock connection that tunnels through the box on the first query, so Sherlock can query a database on the box, or one that only the box can reach.</p>
       <p>Sherlock keeps the password in the keychain of your machine. Ferry never stores it and never edits the Sherlock config. <code>ferry status</code> checks that each box can reach its target.</p>
+      <p>To let agents on a box query a database, name connections in <code>sherlock_box_connections</code>. Ferry installs Sherlock on the box and carries those connections without their credentials. <code>ferry auth sherlock --connection &lt;name&gt;</code> asks for each value and writes it on the box.</p>
     </div>
   </div>
   <p class="planned"><a href="integrations.html">Explore integrations</a> · <a href="paseo-sync.html">Paseo sync</a> · <a href="https://github.com/dlhck/ferry#paseo-relay">Relay pairing</a></p>

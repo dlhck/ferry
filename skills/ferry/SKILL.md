@@ -232,7 +232,7 @@ A skill that you write on a box stays on that box, and the next sync can refuse 
 
 ## Integrations
 
-An integration adds a service on the box, commands on the operator machine, or both. Paseo runs a service on the box, and takes a project that moves back into the Paseo of the operator machine. Sherlock adds commands on the operator machine. Each one is off by default. When it is off, Ferry prints nothing about it.
+An integration adds a service on the box, commands on the operator machine, or both. Paseo runs a service on the box, and takes a project that moves back into the Paseo of the operator machine. Sherlock adds commands on the operator machine, and installs Sherlock on the box. Each one is off by default. When it is off, Ferry prints nothing about it.
 
 - `ferry integrations` lists each integration, shows if it is enabled, and shows the local app version that the box gets. It changes nothing.
 - `ferry integrations enable paseo`, `ferry integrations disable paseo`, and the Paseo step of `ferry update` need the operator. Run them with `--dry-run` only, and tell the operator the command. An update restarts the Paseo daemon and stops the agents that run on the box.
@@ -259,13 +259,20 @@ When Paseo is enabled for a box, its `ferry status` block has an `Integrations` 
 
 ### Sherlock
 
-[Sherlock](https://github.com/michaelbromley/sherlock) is a read-only database query CLI on the operator machine. `ferry sherlock` exists only when `[integrations] sherlock = true` and `sherlock` is on the PATH. Without `sherlock`, `ferry integrations enable sherlock` stops and prints the install command.
+[Sherlock](https://github.com/michaelbromley/sherlock) is a read-only database query CLI. `ferry sherlock` exists only when `[integrations] sherlock = true` and `sherlock` is on the PATH. Without `sherlock`, `ferry integrations enable sherlock` stops and prints the install command.
 
 - `ferry sherlock add <name> [--box <box>] --target <target> --type <type> [--database <name>] [--username <user>] [--ssl <mode>] [--password-stdin | --password-env <var>] [--force]` runs `sherlock connection add` with `--tunnel-command "ferry tunnel --box <box> <target>:{{port}}"`. The target is a box port, such as `5432`, or a host and port that the box can reach, such as `db.example:5432`.
 - Do not type a password into a command. On a terminal, Ferry asks for it. Else tell the operator to run the command, or use `--password-env`.
 - Then query with `sherlock -c <name> ...`. Sherlock opens the tunnel on the first query and closes it when idle.
 - Ferry records `{ name, box, target }` in `~/.ferry/sherlock.json`. Do not edit it.
-- Full `ferry status` has `Integrations on this machine:` with one line `<name>  <box>:<target>  <state>` for each recorded connection that `sherlock connection list` still has. `ferry status --json` has `integrations.sherlock.state.connections: [{ name, box, target, state, error }]`. `state` is `reachable`, `unreachable` (the box cannot connect to the target), `unknown`, `box-offline`, or `unknown-box`. `unknown` means that Ferry could not check the target: the box has no `bash`, `timeout`, or `/dev/tcp`, and the test connection gave no answer. `error` has the reason. The target can be up. A query through the tunnel shows it. `--brief` does not check Sherlock.
+- Full `ferry status` has `Integrations on this machine:` with one line `<name>  <box>:<target>  <state>` for each recorded connection that `sherlock connection list` still has. `ferry status --json` has `integrations.sherlock.state.connections: [{ name, box, target, state, error }]`. `state` is `reachable`, `unreachable` (the box cannot connect to the target), `unknown`, `box-offline`, or `unknown-box`. `unknown` means that Ferry could not check the target: the box has no `bash`, `timeout`, or `/dev/tcp`, and the test connection gave no answer. `error` has the reason. The target can be up. A query through the tunnel shows it. `--brief` does not check these connections.
+
+On the box, `sherlock -c <name> ...` queries the connections that the operator named in `sherlock_box_connections` of `[integrations]` or `[box.<name>.integrations]`. `ferry integrations enable sherlock` installs Sherlock at the operator version and writes these connections to `~/.config/sherlock/config.json` on the box, without credentials.
+
+- Do not edit a carried connection on the box. `~/.ferry/sherlock-connections.json` has their names. The next `enable` overwrites your change. Your own connections in the file stay.
+- Never read or print `~/.config/sherlock/.env`. It holds database passwords.
+- When a value is missing, tell the operator to run `ferry auth sherlock --connection <name> --box <box>`. It needs a person at a terminal, so it does not run with `--json`.
+- The `ferry status --json` entry of a box has `integrations.sherlock.state: { version, connections: [{ name, present, missingVariables, missingCli }] }`. `ferry status --brief` has issues of the kind `integration` with the state `missing`, `value-missing`, `cli-missing`, or `check-failed`.
 
 ## JSON output
 

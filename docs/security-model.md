@@ -19,6 +19,8 @@ Before transfer, Ferry explains that every process started from a shell or servi
 
 Shell loading requires an explicit opt-in. `ferry secrets shell install --file <name>` adds the guarded loader line to one selected startup file on one box, after confirmation or `--yes`. It preserves unrelated content and file permissions, refuses symlinks, and reports no startup file content. Users can instead add the documented line through their dotfile manager. Provisioning, removal, status, sync, update, and uninstall do not read or change startup files for secrets. After the opt-in, new shell sessions load updates. Existing processes keep their environment. Paseo needs an explicit restart, which stops active agents. Removal does not revoke a key at its issuer or clear a running process environment. Ferry does not stop a CLI or agent from printing its own environment. Native login sessions and credential stores are outside this feature. See [Box-local secrets](box-secrets.md) for supported startup modes, limits, and commands.
 
+`ferry auth sherlock --connection <name>` is a second explicit transfer. It asks for the values of one Sherlock connection without echo, and sends them over SSH standard input to `~/.config/sherlock/.env` on the box, with mode `600`. The connection itself goes to the box without credentials: Ferry replaces each keychain reference with a variable name, and refuses a connection with a plaintext password, a secret in its URL, or a secret in its tunnel command. See [Sherlock on the box](integrations.md#sherlock-on-the-box).
+
 ## Deny rules
 
 Before each publish, Ferry checks the carried files against the deny rules:

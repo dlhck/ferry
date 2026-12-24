@@ -1,6 +1,6 @@
 ---
 title: Integrations
-description: Run the Paseo daemon on a box, and query a database through a box with Sherlock.
+description: Run the Paseo daemon on a box, and query a database through a box or on a box with Sherlock.
 ---
 
 # Integrations
@@ -80,7 +80,7 @@ When Paseo is on for a box, its `ferry status` block has an `Integrations` secti
 
 ## Sherlock
 
-[Sherlock](https://github.com/michaelbromley/sherlock) is a read-only database query CLI on the operator machine. With the integration on, Sherlock queries a database on the box, or one that only the box can reach, through a tunnel that it opens on the first query.
+[Sherlock](https://github.com/michaelbromley/sherlock) is a read-only database query CLI. With the integration on, Sherlock on the operator machine queries a database on the box, or one that only the box can reach, through a tunnel that it opens on the first query.
 
 ```sh
 ferry integrations enable sherlock
@@ -88,13 +88,13 @@ ferry sherlock add staging --box a --target db.example:5432 --type postgres
 sherlock -c staging ...
 ```
 
-- `ferry integrations enable sherlock` needs the `sherlock` executable on the operator machine. Without it, the command stops and prints the install command.
+- `ferry integrations enable sherlock` needs the `sherlock` executable on the operator machine. Without it, the command stops and prints the install command. The command also installs Sherlock [on the box](#sherlock-on-the-box).
 - `ferry sherlock add` runs `sherlock connection add` with a tunnel command that runs `ferry tunnel` for the box and the target. Sherlock opens the tunnel on the first query and closes it when it is idle.
 - The target is a box port, such as `5432`, or a host and port that the box can reach, such as `db.example:5432`.
 - The type is `postgres`, `mysql`, `mssql`, or `redis`.
 - `ferry` must be on the `PATH` that Sherlock uses.
 
-### Passwords
+### Passwords of `ferry sherlock add`
 
 On a terminal, Ferry asks for the password and gives it to Sherlock on stdin. Sherlock stores it in the keychain of the operator machine. Ferry never stores the password and never edits the Sherlock config. Do not type a password into a command. With `--json`, give `--password-stdin` or `--password-env <var>`.
 
@@ -110,4 +110,36 @@ Ferry records the name, box, and target of each connection in `~/.ferry/sherlock
 | `box-offline` | Ferry cannot reach the box. |
 | `unknown-box` | The box of the connection is not in the config. |
 
-`ferry status --brief` does not check Sherlock.
+`ferry status --brief` does not check these connections.
+
+### Sherlock on the box
+
+Agents on a box can also query a database with Sherlock. `ferry integrations enable sherlock` installs Sherlock in `~/.local/bin` on the box, at the version of the operator machine. `ferry update` keeps the version the same. Sherlock has binaries for x64, and from version 1.9.0 for arm64. When there is no binary for the box, `enable` stops.
+
+The box gets only the connections that you name. Set them in `~/.ferry/config.toml` on the operator machine:
+
+```toml
+[integrations]
+sherlock = true
+sherlock_box_connections = ["staging"]
+```
+
+Set `sherlock_box_connections` in `[box.<name>.integrations]` to override the list for one box. Then apply the list, and give the values:
+
+```sh
+ferry integrations enable sherlock --box a
+ferry auth sherlock --connection staging --box a
+```
+
+- Ferry reads the connections from the Sherlock user config of the operator machine, `~/.config/sherlock/config.json`. It does not change that file.
+- No credential goes to the box with the connection. Ferry replaces each `$keychain` reference with an `$env` reference, such as `SHERLOCK_STAGING_PASSWORD`. It keeps an `$env` reference.
+- `ferry auth sherlock` asks for each value without echo, and writes it to `~/.config/sherlock/.env` on the box with mode 0600. Ferry does not print or store the value on the operator machine. Each process of the box user can read the file, so use a database user with few rights.
+- A connection of `ferry sherlock add` through the same box connects directly to its target on that box. Ferry refuses each other connection whose tunnel runs `ferry tunnel`.
+- Ferry carries other `tunnel` blocks. The forwarding CLI, such as `kubectl`, and its login must be on the box.
+- Ferry does not carry `directory` and the `configDir` of a tunnel provider, because they are paths of the operator machine.
+- Ferry refuses a connection with a plaintext password, a secret in its URL, or a secret in its tunnel command. It also refuses a SQLite connection. The error names the connection, never the value.
+- The other connections in the Sherlock config of the box stay. Ferry stops when the box has its own connection with the same name. The box edits the file with jq, so Ferry never reads the credentials in it.
+- Run `enable` again after you change the list or a connection. A name that is no longer in the list leaves the box.
+- `ferry integrations disable sherlock` removes the connections that Ferry carried. `--purge` also removes the binary. Ferry keeps `~/.config/sherlock/.env`.
+
+`ferry status` shows the Sherlock version of the box and the state of each carried connection. `ferry status --brief` reports a connection that is not on the box, a missing value, and a forwarding CLI that is not on the box.

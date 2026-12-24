@@ -95,6 +95,7 @@ The block shows only the path, the branch, and the counts, never a file name or 
 - MCP servers that Ferry did not carry
 - Tool drift
 - Hooks that run a home file Ferry does not carry
+- Sherlock connections on the box that lack a value or a forwarding CLI
 
 ### Disk and memory limits
 

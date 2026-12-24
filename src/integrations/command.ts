@@ -10,6 +10,7 @@ import {
   setIntegration,
   type PartialOperatorConfig,
 } from "../config.ts";
+import { resolveTargetBox } from "../boxes.ts";
 import { Link, type LinkOptions } from "../link.ts";
 import { noProgress, type Progress } from "../progress.ts";
 import { boxLockError, type BoxLockRefusal } from "../sync.ts";
@@ -104,8 +105,9 @@ async function changeIntegration(
   const enable = input.action === "enable";
   const action: IntegrationCommandResult["action"] = enable ? "enable" : input.purge ? "purge" : "disable";
   const box = integration.box;
+  const boxName = resolved.box ?? resolveTargetBox({ host }).name;
   resolved.writeLine(`${enable ? "Enable" : "Disable"} ${integration.name}:`);
-  const plan = box ? await box.plan(action, undefined, config?.integrations) : [];
+  const plan = box ? await box.plan(action, undefined, config?.integrations, boxName) : [];
   for (const line of plan) resolved.writeLine(line);
   const result = { integration: integration.id, action, plan };
   if (enable && input.dryRun) {
@@ -129,7 +131,7 @@ async function changeIntegration(
     else if (lock !== undefined) throw boxLockError(lock);
     const link = resolved.createLink(target);
     lines = enable
-      ? await box.enable(link, resolved.progress, config?.integrations)
+      ? await box.enable(link, resolved.progress, config?.integrations, boxName)
       : await box.disable(link, resolved.progress, { purge: input.purge });
   }
   for (const line of lines) resolved.writeLine(line);
@@ -142,9 +144,9 @@ async function changeIntegration(
   }
   const done = { ...result, dryRun: false, output: lines, enabled: enable };
   if (!enable || !box) return { ...done, connectSteps: [] };
-  resolved.writeLine(`Connect ${integration.name} to the box:`);
   const destination = host.transport === "ssh" ? host.destination : `${host.sshUser}@${host.tailscale}`;
   const connectSteps = box.connectSteps(destination);
+  if (connectSteps.length > 0) resolved.writeLine(`Connect ${integration.name} to the box:`);
   for (const step of connectSteps) resolved.writeLine(`  ${step}`);
   return { ...done, connectSteps };
 }

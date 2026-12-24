@@ -8,7 +8,7 @@ import type { GitAuth } from "./config.ts";
 import { parseGitIdentity, type GitIdentity } from "./git-identity.ts";
 import type { UncarriedHookPath } from "./hook-paths.ts";
 import type { LinkError, LinkResult } from "./link.ts";
-import type { IntegrationHealth, IntegrationId } from "./integrations/types.ts";
+import type { IntegrationHealth, IntegrationId, IntegrationIssue } from "./integrations/types.ts";
 import { cannotShareText, type McpGatewayStatus } from "./mcp-gateway/service.ts";
 import { MCP_SKIPS, type DenyRuleDescription, type NonPortableMcp } from "./manifest.ts";
 import { MESSAGING_SERVICE, type BoxMessagingHealth } from "./messaging/setup.ts";
@@ -110,6 +110,8 @@ export type IntegrationCheck = {
   readonly id: IntegrationId;
   readonly name: string;
   health(): Promise<IntegrationHealth>;
+  /** The problems for the brief status. Absent when the brief status does not check the integration. */
+  brief?(): Promise<readonly IntegrationIssue[]>;
 };
 
 /** The health of one enabled integration. `state` is the machine-readable part. */
@@ -246,7 +248,7 @@ export type StatusReport = {
  * in words>`, of at most 60 characters. `message` is the full text.
  */
 export type BriefIssue = {
-  readonly kind: "login" | "mcp-login" | "mcp-gateway" | "mcp-server" | "messaging" | "tool" | "hook" | "resource" | "check-failed";
+  readonly kind: "login" | "mcp-login" | "mcp-gateway" | "mcp-server" | "messaging" | "tool" | "hook" | "integration" | "resource" | "check-failed";
   readonly name: string;
   readonly state: string;
   readonly summary: string;
@@ -301,7 +303,7 @@ export async function composeBriefStatus(
   progress: Progress = noProgress,
 ): Promise<BriefStatusReport> {
   progress.plan(
-    boxes.reduce((total, box) => total + 3 + (box.mcpServers ? 1 : 0) + (box.mcpGateway ? 1 : 0) + (box.messaging ? 1 : 0) + (box.tools ? 1 : 0), 0),
+    boxes.reduce((total, box) => total + 3 + (box.mcpServers ? 1 : 0) + (box.mcpGateway ? 1 : 0) + (box.messaging ? 1 : 0) + (box.tools ? 1 : 0) + briefIntegrations(box).length, 0),
   );
   const boxProgress = orderedProgress(progress, boxes.map((box) => box.name));
   const results = await mapLimit(boxes, BOX_LIMIT, async (box, index) => {
@@ -312,6 +314,10 @@ export async function composeBriefStatus(
     }
   });
   return { schemaVersion: 1, checkedAt: checkedAt.toISOString(), boxes: results };
+}
+
+function briefIntegrations(box: BoxStatusDependencies): readonly IntegrationCheck[] {
+  return (box.integrations ?? []).filter((integration) => integration.brief !== undefined);
 }
 
 async function composeBriefBox(box: BoxStatusDependencies, progress: Progress): Promise<BriefBoxStatus> {
@@ -330,6 +336,7 @@ async function composeBriefBox(box: BoxStatusDependencies, progress: Progress): 
     if (box.mcpGateway) progress.skip(GATEWAY_STEP, OFFLINE);
     if (box.messaging) progress.skip(MESSAGING_STEP, OFFLINE);
     if (box.tools) progress.skip("Checking tools on the box", OFFLINE);
+    for (const { name } of briefIntegrations(box)) progress.skip(`Checking ${name} on the box`, OFFLINE);
     return { ...base, online: false, error, summary: cutMiddle(error, SUMMARY_LIMIT), issues: [], resources: null, mcpGateway: null };
   }
 
@@ -452,6 +459,16 @@ async function composeBriefBox(box: BoxStatusDependencies, progress: Progress): 
       }
     } catch (cause) {
       failed("tools", cause);
+    }
+  }
+
+  for (const integration of briefIntegrations(box)) {
+    try {
+      for (const { words, ...issue } of await step(progress, `Checking ${integration.name} on the box`, () => integration.brief!())) {
+        issues.push({ kind: "integration", ...issue, summary: summarize(issue.name, words) });
+      }
+    } catch (cause) {
+      failed(integration.name, cause);
     }
   }
 
