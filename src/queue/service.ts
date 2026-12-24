@@ -292,6 +292,25 @@ export function queueReportLines(report: QueueReport): string[] {
   });
 }
 
+/** The counts of the queue in the brief status report. */
+export type QueueSummary = {
+  readonly mode: "watch";
+  /** The commands that run. In watch-only mode, this includes the commands that would wait. */
+  readonly running: number;
+  readonly waiting: number;
+  readonly longestWaitSeconds: number;
+};
+
+export function queueSummary(queue: QueueLive): QueueSummary {
+  const waiting = queue.commands.filter((command) => command.state === "would-wait");
+  return {
+    mode: queue.mode,
+    running: queue.commands.length,
+    waiting: waiting.length,
+    longestWaitSeconds: Math.max(0, ...waiting.map((command) => command.waitSeconds)),
+  };
+}
+
 /** The queue part of a box in `ferry ps`. */
 export function queueStateLines(queue: QueueLive | null): string[] {
   if (queue === null) return [`  Command queue: ${QUEUE_SERVICE.unit} does not run. Run ferry sync.`];

@@ -13,6 +13,7 @@ import { parseSecretsStatus, SECRETS_STATUS_COMMAND } from "./secrets.ts";
 import { checkBoxMcp } from "./box-mcp.ts";
 import { boxWorkLines, readBoxWork } from "./box-work.ts";
 import { BOX_RESOURCES_COMMAND, DEFAULT_RESOURCE_LIMITS, parseBoxResources, type BoxResources } from "./box-resources.ts";
+import { parseQueueState, QUEUE_STATE_COMMAND, queueSummary, type QueueLive } from "./queue/service.ts";
 import { BOX_SNAPSHOT_KEY, resolveBoxes, type ResolvedBox } from "./boxes.ts";
 import { readConfig, resolveLinkOptions, type OperatorHostConfig, type PartialOperatorConfig } from "./config.ts";
 import { uncarriedHookPaths } from "./hook-paths.ts";
@@ -160,6 +161,7 @@ function boxDependencies(
   const link = resolved.createLink(resolveLinkOptions(box.host));
   let boxHome: string | null = null;
   let resources: BoxResources | null = null;
+  let queue: QueueLive | null = null;
   const off = offHarnesses(registry, box.tools);
   // An off tool gets no login check, and its harness gets only the clean-up of Ferry's links.
   const tools = registry.tools.filter((tool) => effectivePolicy(tool, box.tools) !== "off");
@@ -168,13 +170,16 @@ function boxDependencies(
     host: destination(box.host),
     gitAuth: box.gitAuth,
     link: {
-      // One SSH command reads the home and the resources.
+      // One SSH command reads the home, the resources, and the command queue.
       async probe() {
-        const result = await link.run(`printf '%s\\n' "$HOME"; ${BOX_RESOURCES_COMMAND}`);
+        const result = await link.run(
+          `printf '%s\\n' "$HOME"; ${BOX_RESOURCES_COMMAND}${box.commandQueue === null ? "" : `; ${QUEUE_STATE_COMMAND}`}`,
+        );
         if (result.ok) {
           const [home = "", ...rest] = result.stdout.split(/\r?\n/);
           boxHome = validBoxHome(home);
           resources = parseBoxResources(rest.join("\n"));
+          queue = parseQueueState(rest.join("\n"));
         }
         return result;
       },
@@ -263,6 +268,7 @@ function boxDependencies(
       read: () => resources,
       limits: { ...DEFAULT_RESOURCE_LIMITS, ...config.status },
     },
+    ...(box.commandQueue === null ? {} : { commandQueue: { read: () => (queue === null ? null : queueSummary(queue)) } }),
     hookPaths: () => uncarriedHookPaths(resolved.home(), registry.harnesses.filter((harness) => !off.includes(harness))),
     integrations: resolved.integrations
       .filter(hasBoxPart)

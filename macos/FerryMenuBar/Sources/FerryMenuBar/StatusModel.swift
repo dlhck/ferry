@@ -19,6 +19,8 @@ struct BriefBox: Decodable, Sendable {
     let resources: BoxResources?
     /// The MCP gateway of the box. Nil when the status has no gateway data, for example for an offline box or a file of an older Ferry.
     let mcpGateway: GatewayStatus?
+    /// The counts of the command queue. Nil when `command_queue` is off, the box is offline, the queue service does not run, or the file is of an older Ferry.
+    let commandQueue: QueueSummary?
 }
 
 /// The MCP gateway of one box. The app shows `state` and the server `state` as free text, so a new value does not break the decode.
@@ -61,6 +63,8 @@ struct ConfigReport: Decodable, Sendable {
         let mcpGateway: Bool
         let mcpGatewayShared: [String]
         let agentMemoryMax: String?
+        /// `watch`, or nil when the command queue is off or the Ferry is older.
+        let commandQueue: String?
         let projects: [String]
         /// The carried stdio MCP servers that the box can share through the gateway.
         let stdioServers: [String]
@@ -550,7 +554,20 @@ final class StatusModel: ObservableObject {
         }
     }
 
-    private struct RunError: Error {
+    /// Read the live command queue of one box with `ferry ps --box <box> --json`. Each call is one SSH command.
+    nonisolated static func readQueue(box: String) async -> Result<QueueReport.Box, RunError> {
+        await Task.detached { () -> Result<QueueReport.Box, RunError> in
+            switch runFerry(["ps", "--box", box], as: QueueReport.self) {
+            case let .success(report):
+                guard let first = report.boxes.first else { return .failure(RunError(message: "ferry ps gave no box.")) }
+                return .success(first)
+            case let .failure(error):
+                return .failure(error)
+            }
+        }.value
+    }
+
+    struct RunError: Error {
         /// The error code of the envelope, or nil when ferry gave no envelope.
         var code: String? = nil
         /// The command path of the envelope.
@@ -608,7 +625,7 @@ final class StatusModel: ObservableObject {
     }
 
     /// `checkedAt` is `Date.toISOString()` of JavaScript, with milliseconds.
-    private static func parseDate(_ value: String) -> Date? {
+    nonisolated static func parseDate(_ value: String) -> Date? {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let date = formatter.date(from: value) { return date }

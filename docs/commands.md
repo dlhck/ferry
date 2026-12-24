@@ -1026,7 +1026,7 @@ Options:
               logins, and the tools, and print what needs action
   -h, --help  display help for command
 
-With --json: the status report, schema version 2. With --brief, { schemaVersion: 1, checkedAt, boxes: [{ name, host, online, error, summary, issues: [{ kind, name, state, summary, message, command }], resources: { disk, memory, load }, mcpGateway: { state, reason, servers: [{ name, state }] } }] }. mcpGateway.state is off for a box without mcp_gateway = true. mcpGateway is null when the box is offline or the gateway check failed.
+With --json: the status report, schema version 2. With --brief, { schemaVersion: 1, checkedAt, boxes: [{ name, host, online, error, summary, issues: [{ kind, name, state, summary, message, command }], resources: { disk, memory, load }, mcpGateway: { state, reason, servers: [{ name, state }] }, commandQueue: { mode, running, waiting, longestWaitSeconds } }] }. commandQueue is absent when command_queue is off, and null when the box is offline or the queue service does not run. mcpGateway.state is off for a box without mcp_gateway = true. mcpGateway is null when the box is offline or the gateway check failed.
 ```
 
 ## ferry doctor
