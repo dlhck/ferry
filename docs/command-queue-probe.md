@@ -5,7 +5,7 @@ description: How the Claude Code and Codex hooks behave when Ferry changes a she
 
 # Command queue hook probe
 
-This page records the first step of [#328](https://github.com/dlhck/ferry/issues/328): can Ferry use a hook before the shell tool to put each agent command in a systemd scope of its own? It contains test results and the design rules that follow from them. Ferry does not have the queue yet.
+This page records the first step of [#328](https://github.com/dlhck/ferry/issues/328): can Ferry use a hook before the shell tool to put each agent command in a systemd scope of its own? It contains test results and the design rules that follow from them. Ferry has the [watch-only mode](boxes.md#watch-the-commands-of-the-agents), but not the queue yet.
 
 The probe ran on 2026-12-24 on one Linux box: Claude Code 2.1.357, Codex 0.180.0, systemd 259, kernel 7.0, cgroup v2, 16 threads. Other versions are not tested.
 
@@ -106,9 +106,19 @@ Yes. A hold of 15 seconds in Claude and 25 seconds in Codex worked, and the time
 8. Show in `ferry status` when the Codex hook is not trusted. Without this check, the queue is off and nobody knows.
 9. The service that pauses commands must release them in `ExecStopPost`.
 
+## The watcher
+
+A service on the box can find the commands in `/proc` without a hook. This test ran after the hook probe, with the same versions:
+
+- Claude starts each command as `bash -c` with a fixed text around it. A hook and an MCP server do not have this text.
+- Codex sets `CODEX_TOOL_CALL_ID` to a new value for each command, with and without the sandbox. An MCP server does not have it. Codex can replace the shell with the command, so a search for shells is not sufficient.
+- The watcher saw commands of Claude sessions that T3 Code started.
+- One sample of all processes took about 3 ms.
+
+The watcher needs no hook trust and changes nothing, so the watch-only mode uses only the watcher. It sees a command only after the start, so the queue needs the hook to hold a command.
+
 ## Not tested
 
-- The watcher that finds commands after they start.
 - Docker builds. They run in `system.slice`.
 - The effect of a pause on the tool timeout of a running command.
 - A wait of many minutes in Codex.
@@ -116,7 +126,7 @@ Yes. A hold of 15 seconds in Claude and 25 seconds in Codex worked, and the time
 
 ## Next step
 
-Build the watch-only mode: the hook, the prefix without a wait, and a record of the duration, CPU time, and memory peak of each command. It changes no scheduling, and it collects the history that admission needs.
+Use the results of the watch-only mode to check the rules. Then build the hook and the prefix, which hold a command before it starts.
 
 ## Method
 

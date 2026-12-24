@@ -23,6 +23,7 @@ import { denyRules, type Seed } from "../src/manifest.ts";
 import { NOTIFY_PROBE_COMMAND } from "../src/notify.ts";
 import { unitFile } from "../src/integrations/paseo.ts";
 import { disableGatewayCommand } from "../src/mcp-gateway/service.ts";
+import { DISABLE_QUEUE_COMMAND } from "../src/queue/service.ts";
 import { gatewayCleanupCommand } from "../src/box-mcp.ts";
 import { BUILTIN_HARNESSES, BUILTIN_TOOLS } from "../src/registry/builtin.ts";
 import { loadRegistry, type RegistryConfig } from "../src/registry/load.ts";
@@ -412,6 +413,7 @@ describe("runSync", () => {
           command.includes(".profile") ? "write-path"
           : command.includes(".ferry/box") ? "write-box-files"
           : command.includes(".ferry/mcp-gateway") ? "remove-gateway"
+          : command === DISABLE_QUEUE_COMMAND ? "remove-queue"
           : "update-box",
         );
         return {
@@ -483,6 +485,7 @@ describe("runSync", () => {
       "write-path",
       // A box without mcp_gateway gets only the removal check, which removes nothing when the box has no gateway.
       "remove-gateway",
+      "remove-queue",
       "unlock",
       "adopt",
     ]);
@@ -509,6 +512,7 @@ describe("runSync", () => {
       { command: profileBlockCommand(BUILTIN_BOX_PATH_DIRS), options: undefined },
       // The removal command checks for the gateway first, so a box without it runs no harness command.
       { command: disableGatewayCommand(gatewayCleanupCommand(BUILTIN_HARNESSES, BUILTIN_TOOLS, "/srv/ferry", seed.mcp, false)), options: undefined },
+      { command: DISABLE_QUEUE_COMMAND, options: undefined },
     ]);
     expect(applyInput).toMatchObject({
       checkout: "/srv/ferry/.ferry/store",

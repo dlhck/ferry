@@ -20,6 +20,7 @@ import { MESSAGING_DIR } from "./messaging/setup.ts";
 import { CODEX_HOOKS_FILE, MESSAGING_HOOK_TEXT, MESSAGING_MCP_SERVER, removeMessagingHooksScript } from "./messaging/hooks.ts";
 import { EVENTS_DIR, NOTIFY_HOOK_TEXT, notifySettingsFile, removeNotifyHooksScript } from "./notify.ts";
 import type { HarnessDescriptor } from "./registry/types.ts";
+import { QUEUE_DIR } from "./queue/service.ts";
 import { PROFILE_BLOCK_END, PROFILE_BLOCK_START } from "./tools/path.ts";
 
 const STORE = ".ferry/store";
@@ -34,7 +35,7 @@ const MCP_GATEWAY = ".ferry/mcp-gateway";
  * marker goes last, so a failed run leaves a box install. `~/.ferry/relay` is
  * not in the list: it has the data of the team, so it stays.
  */
-const FERRY_PATHS = [BOX_DIRECTORY, EXPOSED_DIR, EVENTS_DIR, MCP_GATEWAY, MESSAGING_DIR, STORE, BOX_PROJECTS_RECORD, BINARY, BOX_MARKER];
+const FERRY_PATHS = [BOX_DIRECTORY, EXPOSED_DIR, EVENTS_DIR, MCP_GATEWAY, QUEUE_DIR, MESSAGING_DIR, STORE, BOX_PROJECTS_RECORD, BINARY, BOX_MARKER];
 
 /** What Ferry removes from a box. Each path is relative to the box home. */
 export type BoxUninstallPlan = {

@@ -28,6 +28,8 @@ export type ResolvedBox = {
   readonly projects: readonly string[];
   /** `agent_memory_max` of the box, or null for no limit. */
   readonly agentMemoryMax: string | null;
+  /** `command_queue` of the box, or null when it is off. */
+  readonly commandQueue: "watch" | null;
   /** True when `mcp_gateway = true` in `[box.<name>]`. */
   readonly mcpGateway: boolean;
   /** `mcp_gateway_shared` of the box, or none. */
@@ -120,6 +122,7 @@ function resolveBox(config: PartialOperatorConfig, box: BoxConfig): ResolvedBox 
     gitAuth: box.gitAuth ?? "agent",
     projects: box.projects ?? [],
     agentMemoryMax: box.agentMemoryMax ?? null,
+    commandQueue: box.commandQueue ?? null,
     mcpGateway: box.mcpGateway === true,
     mcpGatewayShared: box.mcpGatewayShared ?? [],
     messaging: box.messaging === true,

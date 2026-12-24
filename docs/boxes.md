@@ -67,6 +67,35 @@ To give the same limit to an agent that you start from a shell or from a Paseo t
 systemd-run --user --scope -p MemoryMax=6G -- claude
 ```
 
+### Watch the commands of the agents
+
+Agents start test suites, builds, and type checks without knowledge of each other, and a box can become overloaded. Ferry plans a queue for these commands ([#328](https://github.com/dlhck/ferry/issues/328)). The first part is a watch-only mode, which shows what the queue would do. It is off by default.
+
+```sh
+ferry config set command_queue watch --box dev
+ferry sync --box dev
+```
+
+This sets `command_queue = "watch"` in `[box.<name>]`. The sync starts the user service `ferry-command-queue.service` on the box, which runs the Ferry of the box. Each second, the service reads the process list and finds the shell commands of Claude Code and Codex. It needs no hook and changes no settings of an agent. **It changes no process: each command runs as usual.**
+
+- `ferry ps` shows the commands that run now, and what the queue would do with each one.
+- `ferry queue` shows the last 7 days: how many commands the queue would hold, for how long, and the time, memory, and CPUs of the commands. `--days` takes 1 to 30.
+
+The rules of the queue:
+
+- Only a heavy command can wait. After three runs in a project, a command is heavy when its highest memory peak is 2 GiB or more, or when it usually uses two CPUs or more. Before that, the name decides: test runners, builds, type checks, and browsers are heavy. A dev server or a watcher is never heavy.
+- A heavy command waits when the CPUs of the running heavy commands and its own are more than the box has, or when its usual memory peak does not leave 10% of the memory free.
+- Agents take turns, and a short command can start before a long one. A command starts after 5 minutes at the latest.
+- When the CPU pressure of the box is 80% or more, or when less than 10% of the memory is free, the queue would slow down the heavy commands after 10 seconds, and pause the newest one after 30 seconds.
+
+Limits:
+
+- A command that would wait runs in this mode, so the wait times are an estimate. A command that ends before its place in the queue is free has only the wait up to its end.
+- The service does not see a command that ends in less than one second, or a command of a harness other than Claude Code and Codex. It does not count the memory and the CPU time of a Docker container for the command that started it.
+- The memory is the anonymous and shared memory of all processes of the command. The CPU time can be too low for a process that ends between two samples.
+
+The box keeps the history in `~/.ferry/queue/history.sqlite` for 30 days, readable only for the box user. It has the project path, numbers, and a short name of each command, such as `bun test`. It never has the arguments of a command. To turn the mode off, run `ferry config unset command_queue --box dev`, then `ferry sync --box dev`. The sync removes the service and the history.
+
 ### An MCP gateway on the box
 
 `mcp_gateway = true` in `[box.<name>]` runs the Ferry MCP gateway on the box. The key is optional and off by default. Without it, the box does not change.
@@ -142,6 +171,7 @@ ferry config get
 ferry config set mcp_gateway true --box dev
 ferry config set mcp_gateway_shared context7 github --box dev
 ferry config set agent_memory_max 6G --box dev
+ferry config set command_queue watch --box dev
 ferry config set projects code/app work/api --box dev
 ferry config unset agent_memory_max --box dev
 ferry config set notifications.agents true
@@ -153,6 +183,7 @@ ferry config set notifications.agents true
 | `mcp_gateway` | one box | `true` or `false`. `false` removes the key. |
 | `mcp_gateway_shared` | one box | zero or more stdio MCP server names |
 | `agent_memory_max` | one box | one size with the rule of [A memory limit for each agent](#a-memory-limit-for-each-agent) |
+| `command_queue` | one box | `watch`. See [Watch the commands of the agents](#watch-the-commands-of-the-agents). |
 | `projects` | one box | zero or more paths relative to the box home |
 
 - A box key changes the box of `--box`, else `default_box`, else the only box. A `[host]` config has no box table, so only `notifications.agents` works there. Run `ferry box add` first.
