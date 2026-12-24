@@ -83,24 +83,25 @@ struct CommandQueueView: View {
     private static let pause = Duration.seconds(5)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Command queue").font(.headline)
+        VStack(alignment: .leading, spacing: 0) {
             if let error {
-                Text(error).foregroundStyle(.red).textSelection(.enabled)
+                Text(error).foregroundStyle(.red).textSelection(.enabled).padding(16)
             }
             if let report {
                 if !report.online {
-                    Text(report.error ?? "The box is offline.").textSelection(.enabled)
+                    ContentUnavailableView("The box is offline", systemImage: "bolt.horizontal.circle", description: Text(report.error ?? "").textSelection(.enabled))
                 } else if let queue = report.queue {
                     live(queue)
                 } else {
-                    Text("The queue service does not run on the box. Click Sync now.")
+                    ContentUnavailableView("The queue service does not run on the box", systemImage: "list.bullet.rectangle", description: Text("Click Sync now."))
                 }
             } else if error == nil {
-                Text("Reading the queue...").foregroundStyle(.secondary)
+                ProgressView("Reading the queue...")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        // SwiftUI cancels the task when the view goes away: another box, or a closed window.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // SwiftUI cancels the task when the view goes away: another box, another tab, or a closed window.
         .task(id: box) {
             while !Task.isCancelled {
                 let outcome = await StatusModel.readQueue(box: box)
@@ -119,70 +120,98 @@ struct CommandQueueView: View {
 
     @ViewBuilder
     private func live(_ queue: QueueReport.Queue) -> some View {
-        if queue.mode != "on" {
-            Text("Watch only: each command runs. The groups show what a queue would do.")
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                if let pressure = queue.cpuPressure {
+                    Tile(title: "CPU pressure", value: (pressure / 100).formatted(.percent.precision(.fractionLength(0))), note: "", used: pressure / 100)
+                        .help("The part of the last 10 seconds in which a process waited for a CPU")
+                }
+                if queue.memory.totalKiB > 0 {
+                    let used = queue.memory.totalKiB - queue.memory.availableKiB
+                    Tile(title: "Used memory", value: Self.size(used), note: "of \(Self.size(queue.memory.totalKiB))", used: used / queue.memory.totalKiB)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            if queue.overloaded {
+                Label("The box is overloaded.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            }
+            ForEach(queue.unmanaged ?? [], id: \.self) { harness in
+                Text(harness == "codex"
+                    ? "The commands of a Codex session do not go through the queue. Open /hooks in Codex on the box and trust the Ferry hook."
+                    : "The commands of a \(harness) session do not go through the queue. Start the session again.")
+            }
+            if queue.mode != "on" {
+                Text("Watch only: each command runs. The groups show what a queue would do.")
+                    .foregroundStyle(.secondary)
+            }
         }
-        ForEach(queue.unmanaged ?? [], id: \.self) { harness in
-            Text(harness == "codex"
-                ? "The commands of a Codex session do not go through the queue. Open /hooks in Codex on the box and trust the Ferry hook."
-                : "The commands of a \(harness) session do not go through the queue. Start the session again.")
-        }
-        if queue.overloaded {
-            Text("The box is overloaded.").bold()
-        }
-        if let pressure = queue.cpuPressure {
-            bar("CPU pressure", value: pressure / 100, text: (pressure / 100).formatted(.percent.precision(.fractionLength(0))))
-                .help("The part of the last 10 seconds in which a process waited for a CPU")
-        }
-        if queue.memory.totalKiB > 0 {
-            let used = queue.memory.totalKiB - queue.memory.availableKiB
-            bar("Memory", value: used / queue.memory.totalKiB, text: "\(Self.size(used)) of \(Self.size(queue.memory.totalKiB))")
-        }
+        .font(.callout)
+        .padding(16)
         if queue.commands.isEmpty {
-            Text("No agent runs a command.").foregroundStyle(.secondary)
+            ContentUnavailableView("No agent runs a command", systemImage: "terminal")
+        } else {
+            table(queue)
         }
-        ForEach(Self.groups(queue.commands), id: \.title) { group in
-            Text("\(group.title) (\(group.commands.count))").bold()
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
-                ForEach(Array(group.commands.enumerated()), id: \.offset) { _, command in
-                    row(command, queue)
+    }
+
+    /// The commands in their groups. The table fills the rest of the window.
+    private func table(_ queue: QueueReport.Queue) -> some View {
+        Table(of: Row.self) {
+            TableColumn("Command") { row in
+                Text(row.command.label).font(.body.monospaced()).help(row.command.label)
+            }
+            .width(min: 120, ideal: 200)
+            TableColumn("Agent") { row in Text(row.command.harness) }
+                .width(min: 50, ideal: 60)
+            TableColumn("Project") { row in
+                Text(row.command.project.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "")
+                    .help(row.command.project ?? "")
+            }
+            .width(min: 80, ideal: 120)
+            TableColumn("Time") { row in
+                Text(row.waits ? "" : Self.age(row.command, updatedAt: queue.updatedAt)).monospacedDigit()
+            }
+            .width(min: 50, ideal: 65)
+            TableColumn("Memory") { row in
+                Text(row.waits ? "" : Self.size(row.command.memoryKiB)).monospacedDigit()
+            }
+            .width(min: 60, ideal: 70)
+            TableColumn("CPUs") { row in
+                Text(row.waits ? "" : row.command.cores.formatted(.number.precision(.fractionLength(0...1)))).monospacedDigit()
+            }
+            .width(min: 40, ideal: 45)
+            TableColumn("Wait") { row in
+                let note = Self.note(row.command, mode: queue.mode)
+                Text(note).foregroundStyle(.secondary).help(note)
+            }
+            .width(min: 60, ideal: 160)
+        } rows: {
+            ForEach(Self.groups(queue.commands), id: \.title) { group in
+                Section("\(group.title) (\(group.rows.count))") {
+                    ForEach(group.rows) { row in TableRow(row) }
                 }
             }
         }
     }
 
-    private func bar(_ title: String, value: Double, text: String) -> some View {
-        ProgressView(value: min(max(value, 0), 1)) {
-            Text(title)
-        } currentValueLabel: {
-            Text(text)
-        }
-        .frame(maxWidth: 360)
-    }
+    /// A command has no id in the report, so its position is the id.
+    private struct Row: Identifiable {
+        let id: Int
+        let command: QueueReport.Command
 
-    private func row(_ command: QueueReport.Command, _ queue: QueueReport.Queue) -> some View {
-        GridRow {
-            Text(command.label).font(.body.monospaced())
-            Text(command.harness)
-            Text(command.project.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "")
-                .help(command.project ?? "")
-            Text(command.state == "waiting" ? "" : Self.age(command, updatedAt: queue.updatedAt))
-            Text(command.state == "waiting" ? "" : Self.size(command.memoryKiB))
-            Text(command.state == "waiting" ? "" : "\(command.cores.formatted(.number.precision(.fractionLength(0...1)))) CPUs")
-            Text(Self.note(command, mode: queue.mode)).foregroundStyle(.secondary)
-        }
-        .lineLimit(1)
+        /// A command that waits does not run, so it has no time, memory, or CPUs.
+        var waits: Bool { command.state == "waiting" }
     }
 
     /// The groups in a fixed order, without the empty ones. An unknown state gets its own group at the end.
-    private static func groups(_ commands: [QueueReport.Command]) -> [(title: String, commands: [QueueReport.Command])] {
+    private static func groups(_ commands: [QueueReport.Command]) -> [(title: String, rows: [Row])] {
         let titles = [("running", "Running"), ("would-slow", "Would slow down"), ("would-pause", "Would pause"), ("waiting", "Waiting"), ("would-wait", "Would wait")]
         let known = Set(titles.map(\.0))
         let other = Set(commands.map(\.state)).subtracting(known).sorted().map { ($0, $0) }
+        let rows = commands.enumerated().map { Row(id: $0.offset, command: $0.element) }
         return (titles + other).compactMap { state, title in
-            let members = commands.filter { $0.state == state }
-            return members.isEmpty ? nil : (title: title, commands: members)
+            let members = rows.filter { $0.command.state == state }
+            return members.isEmpty ? nil : (title: title, rows: members)
         }
     }
 

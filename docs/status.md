@@ -174,51 +174,54 @@ Ferry downloads the app of the release of this Ferry, verifies it against `SHA25
 
 ### The window
 
-Open Ferry in the menu opens a window with a table of the boxes. A second click brings the same window to the front. The app shows a Dock icon while the window is open.
+Open Ferry in the menu opens a window in front of the other windows. A second click brings the same window to the front. The app shows a Dock icon while the window is open.
 
-The table has one row for each box of `~/.ferry/status.json`, then one row for each box that has only a tunnel file. The columns are:
+The sidebar has one row for each box of `~/.ferry/status.json`, then one row for each box that has only a tunnel file. A row shows:
 
-- Box: the box name.
-- State: Online or Offline.
-- Free disk: the free space of the file system of the box home.
-- Free memory: the available memory.
-- MCP gateway: Running, Stopped, Unavailable, or Off. The cell is empty when the status has no gateway data, for example for an offline box or a status file of an older Ferry.
-- Needs action: the count of items that need action. An offline box counts as one item, and so does a disconnected tunnel of an online box.
-- Ports: the ports of its running `ferry tunnel --follow`.
+- A dot for the state: green for online, red for offline, and gray for a box without a status.
+- The box name.
+- The count of items that need action. An offline box counts as one item, and so does a disconnected tunnel of an online box.
 
-Select a row to see the items of the box with the full message, the fix command, and Copy. Click a fix command to run it in Terminal. Click a port to open it in the browser. Sync now and Refresh now do the same as in the menu.
+The window selects the first box when it opens. The rest of the window shows the selected box in three tabs: Overview, Commands, and Settings. The tab stays when you select another box.
 
-The MCP gateway part of a box shows the gateway state, the reason when the gateway is stopped or unavailable, and each gateway server with its state.
+Overview shows:
+
+- The free space of the file system of the box home, the available memory, the counts of the command queue, and the state of the MCP gateway. A value is absent when the status does not have it, for example in a status file of an older Ferry.
+- The items that need action, each with the full message and the fix command. Run runs the fix command in Terminal. Copy does the same as in the menu.
+- The ports of the running `ferry tunnel --follow` of the box. Click a port to open it in the browser.
+- Each MCP gateway server with its state.
+
+Sync now and Refresh now in the toolbar do the same as in the menu.
 
 ### The command queue in the window
 
-A box with [`command_queue`](boxes.md#queue-the-commands-of-the-agents) has a Command queue part. It shows:
+A box with [`command_queue`](boxes.md#queue-the-commands-of-the-agents) shows its queue in the Commands tab:
 
 - CPU pressure: the part of the last 10 seconds in which a process waited for a CPU.
 - Memory: the used memory of the box.
-- The commands of the agents in groups: Running, Would slow down, Would pause, and Waiting, or Would wait in the mode `watch`. Each command has its short name, harness, project, time, memory, and CPUs. A command that waits also has the reason and the wait time. The arguments of a command are never shown.
+- A table with the commands of the agents in groups: Running, Would slow down, Would pause, and Waiting, or Would wait in the mode `watch`. Each command has its short name, harness, project, time, memory, and CPUs. A command that waits also has the reason and the wait time. The arguments of a command are never shown.
 
-While the box is selected and the window is open, the app runs `ferry ps --box <name> --json`, waits 5 seconds, and runs it again. It stops when you select another box or close the window. When a read fails, the part shows the error and keeps the last values.
+While the tab is open, the app runs `ferry ps --box <name> --json`, waits 5 seconds, and runs it again. It stops when you select another tab or close the window. When you select another box, it reads that box. When a read fails, the tab shows the error and keeps the last values.
 
-The part only shows the queue. It has no action that starts, stops, or moves a command.
+The tab only shows the queue. It has no action that starts, stops, or moves a command.
 
 ### Settings in the window
 
-The window shows some settings of `~/.ferry/config.toml` and changes them. It reads them with `ferry config get --json` when the window opens.
+The Settings tab shows some settings of `~/.ferry/config.toml` and changes them. It reads them with `ferry config get --json` when the window opens.
 
-- Agent notifications, at the top of the window: `[notifications] agents`.
-- In the part of a selected box:
+- For the selected box:
   - MCP gateway: `mcp_gateway`.
   - Shared stdio servers: one checkbox for each carried stdio MCP server, for `mcp_gateway_shared`.
   - Agent memory limit: `agent_memory_max`. Type a value and click Apply. Clear removes the key.
   - Command queue: `command_queue`. Off removes the key.
   - Projects: `projects`. Add a path, or remove one.
+- For all boxes: Agent notifications, `[notifications] agents`.
 
-Each change runs one `ferry config set` or `ferry config unset` command with `--box <name> --json`. The app does not write `config.toml` itself. After the command, the app reads the settings again. When the command fails, the window shows its error next to the setting.
+Each change runs one `ferry config set` or `ferry config unset` command with `--box <name> --json`. The app does not write `config.toml` itself. After the command, the app reads the settings again. When the command fails, the tab shows its error.
 
-A change takes effect on the box at the next sync. The box part then shows "Settings changed, sync to apply." with Sync now, which runs `ferry sync --box <name>`. A change of Agent notifications marks each box. The mark goes away after a sync of the box succeeds. The app keeps the mark only while it runs.
+A change takes effect on the box at the next sync. The box then shows "Settings changed, sync to apply." with a Sync button, which runs `ferry sync --box <name>`. A change of Agent notifications marks each box. The mark goes away after a sync of the box succeeds. The app keeps the mark only while it runs.
 
-With a Ferry that has no `ferry config` command, the window shows "This Ferry has no settings command. Run ferry self-update." and no settings. The rest of the window works as before.
+With a Ferry that has no `ferry config` command, the Commands and Settings tabs show "This Ferry has no settings command. Run ferry self-update." The rest of the window works as before.
 
 The window reads the same files as the menu. It updates when `~/.ferry/status.json` or a tunnel file changes. When the status file is missing, or `ferry watch` did not write it in the last 15 minutes, the window shows the same message as the menu.
 
