@@ -5,6 +5,7 @@
  */
 
 import {
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -58,6 +59,31 @@ export function adoptPublishedSkills(
   }
 }
 
+/**
+ * Replace each link into the extra roots of the store with a copy of its
+ * files when `kept` does not have the root. The next change of the store
+ * removes such a root, and then the link would lose the files. Ferry calls this
+ * after the operator removed a path from the config or turned a harness off.
+ */
+export function releaseRoots(home: string, harnesses: readonly HarnessDescriptor[], kept: ReadonlySet<string>): void {
+  for (const harness of harnesses) {
+    if (!harness.refused || !harness.settings) continue;
+    const directory = dirname(harness.settings.file);
+    if (!existsSync(join(home, directory))) continue;
+    for (const name of readdirSync(join(home, directory))) {
+      const root = join(directory, name);
+      const path = join(home, root);
+      const source = join(home, ".ferry", "store", "roots", root);
+      if (kept.has(root) || !lstatSync(path).isSymbolicLink()) continue;
+      if (resolve(dirname(path), readlinkSync(path)) !== source || !existsSync(source)) continue;
+      const copy = `${path}.ferry-releasing-${process.pid}`;
+      cpSync(source, copy, { recursive: true });
+      unlinkSync(path);
+      renameSync(copy, path);
+    }
+  }
+}
+
 /** Link `path` to `target` when nothing is at `path` and its directory exists. No directory means no harness on this machine. */
 function linkMissing(path: string, target: string): void {
   if (!existsSync(dirname(path)) || lstatSync(path, { throwIfNoEntry: false })) return;
@@ -94,7 +120,7 @@ function adopt(source: string, target: string): void {
     }
     return;
   }
-  if (!stat.isDirectory() || !sameTree(source, target)) throw new AdoptionRefusal(source);
+  if (!sameTree(source, target)) throw new AdoptionRefusal(source);
 
   const held = `${source}.ferry-adopting-${process.pid}`;
   renameSync(source, held);
@@ -132,6 +158,7 @@ function removeStoreLink(source: string, target: string): void {
 
 function sameTree(one: string, other: string): boolean {
   try {
+    if (lstatSync(one).isFile() && lstatSync(other).isFile()) return readFileSync(one).equals(readFileSync(other));
     const left = files(one);
     const right = files(other);
     if (left.size !== right.size) return false;

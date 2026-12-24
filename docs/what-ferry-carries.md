@@ -36,8 +36,8 @@ Ferry never carries a whole settings file. It carries these keys, and the box me
 
 | Agent | File | Keys |
 | --- | --- | --- |
-| Claude Code | `~/.claude/settings.json` | `enabledPlugins`, `extraKnownMarketplaces`, `permissions`, `hooks`, `attribution`, `includeCoAuthoredBy`, `model`, `alwaysThinkingEnabled`, `autoCompactWindow`, `modelSettings` |
-| Codex | `~/.codex/config.toml` | `model`, `model_reasoning_effort`, `model_reasoning_summary`, `model_verbosity`, `features`, `web_search` |
+| Claude Code | `~/.claude/settings.json` | `enabledPlugins`, `extraKnownMarketplaces`, `permissions`, `hooks`, `attribution`, `includeCoAuthoredBy`, `model`, `alwaysThinkingEnabled`, `autoCompactWindow`, `modelSettings`, `autoMemoryEnabled` |
+| Codex | `~/.codex/config.toml` | `model`, `model_reasoning_effort`, `model_reasoning_summary`, `model_verbosity`, `features`, `web_search`, `memories` |
 | Pi | `~/.pi/agent/settings.json` | `defaultProvider`, `defaultModel`, `defaultThinkingLevel`, `enabledModels`, `thinkingBudgets`, `enableSkillCommands` |
 | Cursor Agent | `~/.cursor/cli-config.json` | `model`, `maxMode`, `hasChangedDefaultModel`, `attribution` |
 
@@ -46,6 +46,42 @@ Ferry never carries a whole settings file. It carries these keys, and the box me
 - Keys that can hold secrets, commands, or local paths stay on the operator machine. Examples are `env` and `apiKeyHelper` of Claude Code, and the providers, profiles, `notify`, and project trust of Codex.
 - When a carried Codex key changes, sync writes `config.toml` again, and the comments in that file are lost.
 - The box installs the Claude plugins of `enabledPlugins`. If a plugin comes from a marketplace that `extraKnownMarketplaces` does not list, run `claude plugin marketplace add` for it once on the operator machine.
+
+### Add keys, files, and directories
+
+Add more of the Claude Code and Codex configuration in `~/.ferry/config.toml` on the operator machine:
+
+```toml
+[settings.claude]
+keys = ["outputStyle", "statusLine"]
+paths = ["output-styles", "rules", "keybindings.json", "statusline.sh"]
+
+[settings.codex]
+keys = ["personality"]
+paths = ["prompts", "rules"]
+```
+
+- `keys` has the names of top-level keys in `~/.claude/settings.json` or `~/.codex/config.toml`. Sync merges them as it merges the keys of the table above.
+- `paths` has the names of files and directories directly inside `~/.claude` or `~/.codex`. Each one becomes a [linked path](#linked-paths) on both machines, so a change on the box is lost at the next sync.
+- Put each list on one line.
+- Pi and Cursor Agent do not have a `[settings]` table.
+
+Run `ferry config uncarried` to list the settings keys of this machine that Ferry does not carry. It prints only the names. Run `ferry sync --dry-run` to see the added keys and files before a sync.
+
+These rules keep secrets and values of one machine off the box:
+
+- The deny rules apply to each added key and file. A token, a password or secret key with a value, request headers, or a URL with a credential stops the sync.
+- Ferry refuses a key that is known to hold a secret or a value of one machine. For Claude Code, these are `env`, `apiKeyHelper`, `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper`, `proxyAuthHelper`, `mcpServers`, and `pluginConfigs`. For Codex, these are `mcp_servers`, `model_providers`, `projects`, `otel`, and `shell_environment_policy`.
+- Ferry refuses a path that holds sessions, memory, plugins, or other state of one machine, such as `projects` or `sessions`.
+- Sync leaves out an added key that refers to a home path that the box will not have, and prints `Skipped setting: <reason>: <location>`. The box then loses its own value of that key. To carry a `statusLine` script in `~/.claude`, add the script to `paths` and refer to it with `~/`.
+- An added path must not be a link to a place outside `~/.ferry/store`, such as a dotfiles directory. Ferry refuses it before it publishes.
+
+When the box already has a file or a directory with content at an added path, sync refuses it. `ferry sync --force` moves it to `~/.ferry/backups` on the box and makes the link.
+
+When you remove an entry:
+
+- The box keeps the last value of a removed key, and you can change it there.
+- The operator machine keeps the files of a removed path as normal files. The next sync removes the path from the snapshot, and the link from the box.
 
 ### Hooks
 

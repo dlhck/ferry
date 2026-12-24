@@ -34,19 +34,31 @@ export type HarnessDescriptor = {
   readonly sharedInstructions?: boolean;
   /**
    * Directories ferry carries whole, such as `.claude/agents`. Each one links
-   * to one store directory. Only a builtin descriptor sets them.
+   * to one store directory. A builtin descriptor sets them, and `paths` of a
+   * `[settings.<harness>]` table adds directories and single files.
    */
   readonly extraRoots?: readonly string[];
   /**
    * The settings file of the harness and the keys ferry carries from it. No
    * other key leaves the machine, and the box keeps its other keys. Only a
-   * builtin descriptor sets this.
+   * builtin descriptor sets this, and `keys` of a `[settings.<harness>]` table
+   * adds keys.
    */
   readonly settings?: {
     readonly file: string;
     readonly format: "json" | "toml";
     readonly keys: readonly string[];
   };
+  /**
+   * What a `[settings.<harness>]` table of the config must not add. A harness
+   * without it accepts no such table. `keys` can hold a secret or a value of
+   * one machine, or Ferry carries them in another way. `paths` are the names in
+   * the harness directory that hold sessions, memory, or other machine state.
+   * Only a builtin descriptor sets this.
+   */
+  readonly refused?: { readonly keys: readonly string[]; readonly paths: readonly string[] };
+  /** The keys and the extra roots that the config added. The registry loader sets this. */
+  readonly added?: { readonly keys: readonly string[]; readonly roots: readonly string[] };
   /**
    * The file and key where the harness declares its user-scope MCP servers.
    * Ferry carries only the remote servers from it. Only a builtin descriptor

@@ -9,7 +9,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 import { instructionStorePath } from "./manifest.ts";
 import { ownsSkills, type HarnessDescriptor } from "./registry/types.ts";
 
@@ -125,11 +125,31 @@ export function writeBoxFilesCommand(
 /**
  * The box command that writes the identity file again after Apply, with the
  * paths that Apply keeps linked. `ferry whoami` on the box prints them, because
- * the box has no operator config.
+ * the box has no operator config. The command first removes each broken link
+ * into the extra roots of the checkout whose path `harnesses` do not have. The
+ * operator removed such a path from the config.
  */
-export function recordManagedPathsCommand(remoteHome: string, box: string, perBox: boolean, managedPaths: ManagedPaths): string {
+export function recordManagedPathsCommand(
+  remoteHome: string,
+  box: string,
+  perBox: boolean,
+  managedPaths: ManagedPaths,
+  harnesses: readonly HarnessDescriptor[] = [],
+): string {
   return [
     "set -e",
+    ...harnesses.flatMap((harness) => {
+      if (!harness.refused || !harness.settings) return [];
+      const directory = posix.dirname(harness.settings.file);
+      const kept = (harness.extraRoots ?? []).map((root) => quoteShell(`${remoteHome}/${root}`)).join("|");
+      return [
+        `for ferry_link in ${quoteShell(`${remoteHome}/${directory}`)}/*; do`,
+        '  if [ ! -L "$ferry_link" ] || [ -e "$ferry_link" ]; then continue; fi',
+        ...(kept ? [`  case "$ferry_link" in ${kept}) continue ;; esac`] : []),
+        `  case "$(readlink "$ferry_link")" in ${quoteShell(`${remoteHome}/${CHECKOUT}/roots/${directory}/`)}*) rm -f "$ferry_link" ;; esac`,
+        "done",
+      ];
+    }),
     `ferry_dir=${quoteShell(`${remoteHome}/${BOX_DIRECTORY}`)}`,
     ...writeIdentityLines({ name: box, managedPaths }, perBox),
   ].join("\n");

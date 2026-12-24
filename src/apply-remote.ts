@@ -22,7 +22,7 @@ export type TargetInspection = {
   readonly skillNames: readonly string[];
   /** The instruction sources that are files in the store checkout. */
   readonly instructionSources: ReadonlySet<string>;
-  /** The extra root sources that are directories in the store checkout. */
+  /** The extra root sources that are in the store checkout, as a directory or as a single file. */
   readonly rootSources: ReadonlySet<string>;
   readonly paths: ReadonlyMap<string, InspectedPath>;
   readonly roots: ReadonlyMap<string, readonly InspectedEntry[]>;
@@ -202,7 +202,7 @@ done
 source_count=$1
 shift
 while [ "$source_count" -gt 0 ]; do
-  if [ -d "$1" ]; then
+  if [ -e "$1" ]; then
     sh -c "$worker" sh exists "$1" || exit 1
   fi
   shift

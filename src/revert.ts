@@ -11,13 +11,14 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { releaseRoots } from "./adopt.ts";
 import { apply } from "./apply.ts";
 import { stringify as stringifyToml } from "smol-toml";
 import { mergeSettings, record } from "./box-settings.ts";
 import { FerryError } from "./errors.ts";
 import type { Progress } from "./progress.ts";
 import type { HarnessDescriptor } from "./registry/types.ts";
-import { openStore, readHistory, type GitRunner, type HistoryEntry, type Store } from "./store.ts";
+import { carriedLayout, METADATA_FILE, openStore, readHistory, type GitRunner, type HistoryEntry, type Store } from "./store.ts";
 import {
   acquireStoreLock,
   inspectSyncSource,
@@ -129,6 +130,9 @@ export async function runRevert(input: RevertInput, dependencies: RevertDependen
       return { ...result, sync: null };
     }
 
+    // The reverted snapshot can be older than a path of the config. The path did not leave this machine then, so its files stay.
+    const layout = carriedLayout(await store.readFile(plan.tree, METADATA_FILE));
+    if (layout) releaseRoots(home, source.registry.harnesses, new Set([...layout.values()].flatMap(({ roots }) => roots)));
     const tip = await store.commitRevert(plan);
     for (const write of writes) writeLocal(join(home, write.file), write.text);
     // A revert can add or remove a skill or root, so the local links follow the checkout.
@@ -153,7 +157,8 @@ type SettingsWrite = SettingsRevert & { readonly text: string };
 /**
  * The local settings files that the revert changes. Only the carried keys
  * that the revert changes are written. A key whose local value is not the
- * published value stops the revert, because Ferry would lose that value.
+ * published value stops the revert, because Ferry would lose that value. A key
+ * that the reverted snapshot did not carry yet stays as it is.
  */
 async function settingsWrites(
   home: string,
@@ -163,13 +168,15 @@ async function settingsWrites(
   harnesses: readonly HarnessDescriptor[],
 ): Promise<SettingsWrite[]> {
   const writes: SettingsWrite[] = [];
+  const layout = carriedLayout(await store.readFile(tree, METADATA_FILE));
   for (const harness of harnesses) {
     const descriptor = harness.settings;
     if (!descriptor) continue;
     const path = `settings/${harness.id}.json`;
     const before = carried(await store.readFile(base, path));
     const after = carried(await store.readFile(tree, path));
-    const keys = descriptor.keys.filter((key) => !Bun.deepEquals(before[key], after[key]));
+    const known = layout?.get(harness.id)?.keys ?? descriptor.keys;
+    const keys = descriptor.keys.filter((key) => known.includes(key) && !Bun.deepEquals(before[key], after[key]));
     if (keys.length === 0) continue;
 
     const file = join(home, descriptor.file);

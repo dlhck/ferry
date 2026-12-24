@@ -398,6 +398,11 @@ describe("the deny set", () => {
         description: "hook entry that refers to a home path outside the managed set",
         behavior: "skip",
       },
+      {
+        code: "settings-path",
+        description: "added settings key that refers to a home path outside the managed set",
+        behavior: "skip",
+      },
       { code: "history", description: "session history", behavior: "skip" },
       { code: "database", description: "sqlite or other database file", behavior: "skip" },
       { code: "cache", description: "cache or build output", behavior: "skip" },

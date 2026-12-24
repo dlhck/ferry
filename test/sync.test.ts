@@ -503,7 +503,7 @@ describe("runSync", () => {
           instructionFiles: [".claude/CLAUDE.md"],
           skillRoots: [".claude/skills"],
           roots: [],
-        }),
+        }, BUILTIN_HARNESSES),
         options: undefined,
       },
       { command: profileBlockCommand(BUILTIN_BOX_PATH_DIRS), options: undefined },
