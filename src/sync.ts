@@ -41,6 +41,7 @@ import { NOTIFY_PROBE_COMMAND, withNotifyHooks } from "./notify.ts";
 import { MESSAGING_DIR } from "./messaging/setup.ts";
 import { processStart } from "./process-start.ts";
 import { withMessagingHooks, withoutMessagingHooks } from "./messaging/hooks.ts";
+import { disableQueue, enableQueue, QUEUE_SERVICE } from "./queue/service.ts";
 import { disableBoxParts, enableBoxMessaging, enableBoxRelay, messagingMcpEntries, MESSAGING_SERVICE, RELAY_SERVICE } from "./messaging/setup.ts";
 import { gatewayCleanupCommand, gatewayCleanupLines, registerBoxMcp, sharedEnvScript, sharedRestoreCommand } from "./box-mcp.ts";
 import { disableGateway, enableGateway, gatewayServers, MCP_GATEWAY_SERVICE } from "./mcp-gateway/service.ts";
@@ -840,6 +841,8 @@ async function applyOnBox(context: {
     }
   }
 
+  await syncQueue(context);
+
   // The Paseo steps run last and only warn on failure, so the Paseo daemon never blocks the core sync.
   if (profiles !== null) {
     const plugins = box.plugins;
@@ -952,6 +955,31 @@ async function applyOnBox(context: {
     }
   }
   return { applyPlan, discarded };
+}
+
+/** Start the command queue of the box, or remove it when the key is off. A failure only warns, so it never blocks the core sync. */
+async function syncQueue(context: Parameters<typeof applyOnBox>[0]): Promise<void> {
+  const { plan, box, link, boxStep, progress, warn } = context;
+  try {
+    if (box.commandQueue === null) {
+      if (await disableQueue(link)) warn("Removed the command queue, its unit, and its history from the box.");
+      return;
+    }
+    const name = "Starting the command queue";
+    if (!isReleaseVersion(context.ferryVersion)) {
+      progress.skip(name, "development build");
+      warn("Warning: The command queue runs the Ferry of the box. This Ferry is a development build, so the box has no Ferry and Ferry did not start the queue.");
+      return;
+    }
+    const state = await boxStep(name, () => enableQueue(link, required(plan.remoteHome), box.pathDirs), (state) =>
+      state === "missing" ? "no Ferry on the box" : state === "old" ? "the Ferry of the box has no command queue" : `watch only, ${state}`,
+    );
+    if (state === "missing") warn(`Warning: The command queue needs Ferry on the box. Run ferry install --box ${box.name}.`);
+    if (state === "old") warn(`Warning: The Ferry of the box has no command queue. Run ferry update --box ${box.name}, then ferry sync --box ${box.name}.`);
+    if (state === "stopped") warn(`Warning: ${QUEUE_SERVICE.unit} does not run on the box. Run journalctl --user -u ${QUEUE_SERVICE.unit} on the box to see why.`);
+  } catch (cause) {
+    warn(`Warning: Ferry could not ${box.commandQueue === null ? "remove" : "start"} the command queue: ${messageOf(cause)}. The core sync is complete.`);
+  }
 }
 
 /**

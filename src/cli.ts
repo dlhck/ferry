@@ -96,6 +96,7 @@ import type { BriefStatusReport, StatusReport } from "./status.ts";
 import { failedChecks, formatDoctor, runDoctor, type DoctorDependencies, type DoctorInput, type DoctorReport } from "./doctor.ts";
 import { runToolsCommand, toolsLines, type ToolsCommandDependencies, type ToolsReport } from "./tools/command.ts";
 import { psLines, runPs } from "./ps.ts";
+import { parseDays, queueReportLines, runQueueReport } from "./queue/service.ts";
 import { countUsage } from "./usage-count.ts";
 import { DEFAULT_GATEWAY_PORT, knownSecrets, readServers, scrub } from "./mcp-gateway/store.ts";
 import { parseSince, runUsage, usageLines } from "./usage.ts";
@@ -250,6 +251,7 @@ type CliDependencies = {
     dependencies: Pick<ToolsCommandDependencies, "tools"> & Partial<ToolsCommandDependencies>,
   ) => Promise<ToolsReport>;
   readonly runPs?: typeof runPs;
+  readonly runQueueReport?: typeof runQueueReport;
   readonly runUsage?: typeof runUsage;
   readonly runProcess?: RunProcess;
   readonly readConfig?: () => PartialOperatorConfig | null;
@@ -285,6 +287,8 @@ const BOX_INSTALL_COMMANDS = new Set([
   "scan",
   "redact",
   "usage-count",
+  "queue-watch",
+  "queue-history",
   "mcp serve",
   "mcp list",
   "mcp login",
@@ -367,7 +371,8 @@ const JSON_RESULTS: Record<string, string> = {
   "integrations enable": "{ integration, action, dryRun, plan, output, enabled, connectSteps }",
   "integrations disable": "{ integration, action, dryRun, plan, output, enabled, connectSteps }",
   tools: "{ tools: [{ id, name, kind, install, policy: { policy, default }, boxes, operatorVersion }] }",
-  ps: "{ boxes: [{ name, online, error, agents: [{ harness, pid, project, startedAt, memoryKiB, cpuPercent, children }] }] }",
+  ps: "{ boxes: [{ name, online, error, agents: [{ harness, pid, project, startedAt, memoryKiB, cpuPercent, children }], queue }] }. queue is only there for a box with command_queue. It is null when the service does not run, else { schemaVersion: 1, mode, updatedAt, cpus, cpuPressure, memory: { totalKiB, availableKiB }, overloaded, commands: [{ harness, agentPid, project, label, startedAt, memoryKiB, cores, heavy, state, reason, waitSeconds }] }. state is running, would-wait, would-slow, or would-pause. reason is cpu, memory, or null",
+  queue: "{ days, boxes: [{ name, online, error, history }] }. history is null when error has the reason, else { since, runs, heavy, held: { runs, medianSeconds, longestSeconds }, slowed, paused, commands: [{ label, project, runs, held, waitSeconds, medianSeconds, peakKiB, cores }] }",
   usage:
     "{ since, boxes: [{ name, online, error, harnesses: [{ id, available, total, projects: [{ path, total, days: [{ day, input, output, cacheRead, cacheWrite }] }] }] }] }. total is { input, output, cacheRead, cacheWrite }, or null when available is false",
   watch:
@@ -380,7 +385,7 @@ const JSON_RESULTS: Record<string, string> = {
   "self-update":
     "{ current, latest, updated, state, services: [{ service, action, message }], skill }. state is updated, up-to-date, or not-ready. not-ready: the release latest does not have its files yet, and Ferry did not start the update. skill is the message of the skill update, or null. The output of the installer goes to stderr",
   "config get":
-    "{ schemaVersion: 1, notifications: { agents }, boxes: [{ name, mcpGateway, mcpGatewayShared, agentMemoryMax, projects, stdioServers }], warnings }. stdioServers is [] when Ferry cannot read the MCP servers of this machine. Then result.warnings has the reason. Without a warning, result has no warnings key",
+    "{ schemaVersion: 1, notifications: { agents }, boxes: [{ name, mcpGateway, mcpGatewayShared, agentMemoryMax, commandQueue, projects, stdioServers }], warnings }. stdioServers is [] when Ferry cannot read the MCP servers of this machine. Then result.warnings has the reason. Without a warning, result has no warnings key",
   "config uncarried": "{ harnesses: [{ harness, file, addable, refused, hidden }] }. hidden is the number of keys whose name Ferry does not print",
   "config set": "{ changed, box, key, syncNeeded }. box is null for notifications.agents",
   "config unset": "{ changed, box, key, syncNeeded }. box is null for notifications.agents",
@@ -1665,7 +1670,11 @@ directory of the agent process. The start time is in UTC.
 The command line of a process does not leave the box. Ferry replaces a token
 or a URL credential in a project path. An offline box gets one line with the
 reason, and Ferry continues with the other boxes. Ferry changes nothing on
-the box.`)
+the box.
+
+A box with command_queue = "watch" also shows the shell commands of the
+agents, and what the command queue would do with each one. A command shows
+only its short name, such as bun test. Run ferry queue --help.`)
     .action(async () => {
       const result = await (dependencies.runPs ?? runPs)(boxNames(), { harnesses: registry().harnesses, createLink, readConfig: config });
       report(result, (result) => {
@@ -1673,6 +1682,30 @@ the box.`)
       });
     });
   boxCommands.add(ps);
+
+  const queue = program
+    .command("queue")
+    .summary("Show which agent commands the command queue would hold on each box")
+    .description(`Show which agent commands the command queue would hold on each box.
+
+With command_queue = "watch" in [box.<name>], a service on the box records
+the shell commands of Claude Code and Codex: the duration, the CPU time, and
+the memory peak. It also records which commands a queue would hold, slow
+down, or pause. It changes no process, and each command runs as usual.
+
+HELD is the number of runs that the queue would hold, and WAIT is the sum of
+their wait times. TIME is the median duration, PEAK the highest memory, and
+CPUS the median number of CPUs in use. A command shows only its short name,
+such as bun test, never its arguments. The box keeps the history for 30
+days. ferry ps shows the commands that run now.`)
+    .option("--days <days>", "the number of days, from 1 to 30", "7")
+    .action(async (options: { days: string }) => {
+      const result = await (dependencies.runQueueReport ?? runQueueReport)(boxNames(), parseDays(options.days), { createLink, readConfig: config });
+      report(result, (result) => {
+        for (const line of queueReportLines(result)) writeLine(line);
+      });
+    });
+  boxCommands.add(queue);
 
   const usage = program
     .command("usage")
@@ -1889,6 +1922,33 @@ of Ferry on the box.`)
       const result = await countUsage(registry().harnesses, (dependencies.home ?? homedir)(), parseSince(options.since));
       const text = JSON.stringify(json() ? successEnvelope(active ?? "usage-count", result, warnings) : result);
       await writeBoxLine(redactUrlCredentials(redactTokens(text)));
+    });
+
+  // The command queue of a box (#328). The actions load SQLite when they run.
+  program
+    .command("queue-watch", { hidden: true })
+    .description("Record the shell commands of the agents and what the command queue would do with them. Changes no process")
+    .action(async () => {
+      const [{ runQueueWatch }, { ProcessReader }] = await Promise.all([import("./queue/watch.ts"), import("./queue/processes.ts")]);
+      const reader = new ProcessReader(registry().harnesses);
+      const controller = new AbortController();
+      for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => controller.abort());
+      await runQueueWatch({
+        home: (dependencies.home ?? homedir)(),
+        runtimeDir: process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid!()}`,
+        signal: controller.signal,
+        sample: (now) => reader.sample(now),
+        log: writeError,
+      });
+    });
+  program
+    .command("queue-history", { hidden: true })
+    .description("Print the history of the command queue of this machine")
+    .option("--days <days>", "the number of days, from 1 to 30", "7")
+    .action(async (options: { days: string }) => {
+      const { readHistory } = await import("./queue/watch.ts");
+      const history = readHistory((dependencies.home ?? homedir)(), Date.now() - parseDays(options.days) * 24 * 60 * 60_000);
+      report({ history }, (result) => writeLine(JSON.stringify(result.history)));
     });
 
   // The MCP gateway of a box. The output and each error go through scrub, so that no token or client key leaves the gateway.
@@ -2357,6 +2417,7 @@ The keys:
   mcp_gateway           true or false. false removes the key.
   mcp_gateway_shared    zero or more stdio MCP server names.
   agent_memory_max      one systemd memory size, such as 6G, 512M, or 50%.
+  command_queue         watch. unset turns the queue off.
   projects              zero or more paths relative to the box home.
 
 A box key changes the [box.<name>] table of --box, else of default_box, else
@@ -2420,7 +2481,7 @@ home path that the box does not get.`)
     const command = configCommand
       .command(unset ? "unset" : "set")
       .description(unset ? "Remove a key from the config" : "Set a key in the config")
-      .argument("<key>", "notifications.agents, mcp_gateway, mcp_gateway_shared, agent_memory_max, or projects");
+      .argument("<key>", "notifications.agents, mcp_gateway, mcp_gateway_shared, agent_memory_max, command_queue, or projects");
     if (!unset) command.argument("[values...]", "the value, or the list items as separate arguments");
     command.action((key: string, values: unknown) => {
       const names = boxNames();

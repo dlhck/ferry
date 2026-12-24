@@ -18,7 +18,7 @@ import {
 import { FerryError } from "./errors.ts";
 
 /** The keys that `ferry config set|unset` changes. Only `notifications.agents` is global. */
-export const CONFIG_KEYS = ["notifications.agents", "mcp_gateway", "mcp_gateway_shared", "agent_memory_max", "projects"] as const;
+export const CONFIG_KEYS = ["notifications.agents", "mcp_gateway", "mcp_gateway_shared", "agent_memory_max", "command_queue", "projects"] as const;
 export type ConfigKey = (typeof CONFIG_KEYS)[number];
 
 export type ConfigBoxEntry = {
@@ -26,6 +26,7 @@ export type ConfigBoxEntry = {
   readonly mcpGateway: boolean;
   readonly mcpGatewayShared: readonly string[];
   readonly agentMemoryMax: string | null;
+  readonly commandQueue: "watch" | null;
   readonly projects: readonly string[];
   /** The carried stdio MCP servers that the box can share, sorted. Empty when the read failed. */
   readonly stdioServers: readonly string[];
@@ -81,6 +82,7 @@ export function runConfigGet(
       mcpGateway: box.mcpGateway,
       mcpGatewayShared: box.mcpGatewayShared,
       agentMemoryMax: box.agentMemoryMax,
+      commandQueue: box.commandQueue,
       projects: box.projects,
       stdioServers: names,
     };
@@ -103,6 +105,7 @@ export function configGetLines(result: ConfigGetResult): string[] {
       `  mcp_gateway: ${box.mcpGateway}`,
       `  mcp_gateway_shared: ${list(box.mcpGatewayShared)}`,
       `  agent_memory_max: ${box.agentMemoryMax ?? "none"}`,
+      `  command_queue: ${box.commandQueue ?? "off"}`,
       `  projects: ${list(box.projects)}`,
       `  stdio MCP servers: ${list(box.stdioServers)}`,
     ]),
@@ -169,6 +172,9 @@ function parseValue(key: Exclude<ConfigKey, "notifications.agents">, values: rea
       if (!isMemoryLimit(value)) throw new FerryError("usage", `invalid agent_memory_max. Use ${MEMORY_LIMIT_RULE}.`);
       return value;
     }
+    case "command_queue":
+      if (values.length !== 1 || values[0] !== "watch") throw new FerryError("usage", "invalid command_queue. Use watch. ferry config unset command_queue turns it off.");
+      return "watch";
     case "mcp_gateway_shared":
       if (!values.every(isServerName)) throw new FerryError("usage", "invalid mcp_gateway_shared. Give stdio MCP server names, such as context7.");
       return [...new Set(values)];
@@ -189,6 +195,7 @@ function withKey(box: BoxConfig, key: Exclude<ConfigKey, "notifications.agents">
     mcpGateway: _mcpGateway,
     mcpGatewayShared: _mcpGatewayShared,
     agentMemoryMax: _agentMemoryMax,
+    commandQueue: _commandQueue,
     projects: _projects,
     ...rest
   } = box;
@@ -197,6 +204,7 @@ function withKey(box: BoxConfig, key: Exclude<ConfigKey, "notifications.agents">
     ...rest,
     ...(keys.projects?.length ? { projects: keys.projects } : {}),
     ...(keys.agentMemoryMax ? { agentMemoryMax: keys.agentMemoryMax } : {}),
+    ...(keys.commandQueue ? { commandQueue: keys.commandQueue } : {}),
     ...(keys.mcpGateway ? { mcpGateway: true as const } : {}),
     ...(keys.mcpGatewayShared?.length ? { mcpGatewayShared: keys.mcpGatewayShared } : {}),
   };
@@ -206,6 +214,7 @@ const PROPERTIES = {
   mcp_gateway: "mcpGateway",
   mcp_gateway_shared: "mcpGatewayShared",
   agent_memory_max: "agentMemoryMax",
+  command_queue: "commandQueue",
   projects: "projects",
 } as const;
 
@@ -215,6 +224,7 @@ function boxKeys(box: BoxConfig): Pick<BoxConfig, (typeof PROPERTIES)[keyof type
     mcpGateway: box.mcpGateway,
     mcpGatewayShared: box.mcpGatewayShared?.length ? box.mcpGatewayShared : undefined,
     agentMemoryMax: box.agentMemoryMax,
+    commandQueue: box.commandQueue,
     projects: box.projects?.length ? box.projects : undefined,
   };
 }

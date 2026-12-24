@@ -253,6 +253,8 @@ The `Notification` hook takes a permission prompt and a question from an MCP ser
 
 Both commands take `--json`.
 
+A box with [`command_queue`](boxes.md#watch-the-commands-of-the-agents) also shows the shell commands of the agents in `ferry ps`, and `ferry queue` shows their history.
+
 ## Linux
 
 The menu bar app runs only on macOS. On Linux, a waybar custom module can show the same state from `~/.ferry/status.json`. See [Linux status bar](linux-status-bar.md).

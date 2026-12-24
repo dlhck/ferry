@@ -13,6 +13,7 @@ import { readConfig, resolveLinkOptions, type PartialOperatorConfig } from "./co
 import type { LinkOptions, LinkResult } from "./link.ts";
 import { redactTokens, redactUrlCredentials } from "./manifest.ts";
 import { replaceControlCharacters } from "./progress.ts";
+import { parseQueueState, QUEUE_STATE_COMMAND, queueStateLines, type QueueLive } from "./queue/service.ts";
 import type { HarnessDescriptor } from "./registry/types.ts";
 
 /** One agent: a matched process with no matched ancestor. Memory and CPU include all its descendants. */
@@ -39,6 +40,8 @@ export type PsReport = {
     /** `agent_memory_max` of the box config, or null. */
     readonly agentMemoryMax?: string | null;
     readonly agents: readonly AgentProcess[];
+    /** The live state of the command queue, or null when its service does not run. Absent when `command_queue` is off. */
+    readonly queue?: QueueLive | null;
   }[];
 };
 
@@ -138,10 +141,10 @@ export async function runPs(
   return {
     boxes: await Promise.all(
       boxes.map(async (box) => {
-        const result = await resolved.createLink(resolveLinkOptions(box.host)).run(command);
+        const result = await resolved.createLink(resolveLinkOptions(box.host)).run(box.commandQueue === null ? command : `${command}; ${QUEUE_STATE_COMMAND}`);
         const agentMemoryMax = box.agentMemoryMax;
         if (!result.ok) return { name: box.name, online: false, error: result.error.message, agentMemoryMax, agents: [] };
-        return { name: box.name, online: true, error: null, agentMemoryMax, agents: parsePs(result.stdout, resolved.now()) };
+        return { name: box.name, online: true, error: null, agentMemoryMax, agents: parsePs(result.stdout, resolved.now()), ...(box.commandQueue === null ? {} : { queue: parseQueueState(result.stdout) }) };
       }),
     ),
   };
@@ -158,6 +161,7 @@ export function psLines(report: PsReport): string[] {
     const name = !box.agentMemoryMax ? box.name : `${box.name} (agent memory limit ${box.agentMemoryMax})`;
     if (box.agents.length === 0) {
       lines.push(`${name}: no agents`);
+      if (box.queue !== undefined) lines.push(...queueStateLines(box.queue));
       continue;
     }
     lines.push(`${name}:`);
@@ -176,6 +180,7 @@ export function psLines(report: PsReport): string[] {
     for (const row of rows) {
       lines.push(`  ${row.map((cell, column) => (column === row.length - 1 ? cell : cell.padEnd(widths[column]!))).join("  ")}`);
     }
+    if (box.queue !== undefined) lines.push(...queueStateLines(box.queue));
   }
   return lines;
 }
