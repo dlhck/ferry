@@ -18,7 +18,7 @@ Ferry copies the agent setup of the operator machine to a remote Linux box. The 
 7. Pass `--accept-host-keys` to `ferry init` or `ferry box add` only after the operator accepts the fingerprints in this conversation. When the error has `details.hostKeys`, show each host, key type, and fingerprint to the operator.
 8. Never work around a refusal. Do not rename, move, split, or encode a file to get past a deny rule. Do not copy a secret, a login, or a token to the box by other means.
 9. Run `ferry move --dry-run` before `ferry move`. Add `--include-env` or `--remove` only when the operator asks for it. Never pass `--allow-secrets` or `--yes` to `ferry move` unless the operator asks for it in this conversation.
-10. Install skills with `ferry skills add`, not with a plain `npx skills add`.
+10. Install skills with `ferry skills add`, not with a plain `npx skills add`. For `gh skill`, follow [Skills from `gh skill`](#skills-from-gh-skill).
 
 ## Find out where you are
 
@@ -216,6 +216,30 @@ For example:
 ```sh
 ferry skills add owner/repo --skill some-skill
 ```
+
+### Skills from `gh skill`
+
+`gh skill install` of the GitHub CLI also installs skills that Ferry carries. Run it on the operator machine:
+
+```sh
+gh skill install owner/repo some-skill --scope user --agent claude-code
+```
+
+- Always pass `--scope user` and `--agent`. The default scope is `project`, which Ferry does not carry. Without a terminal, the default agent is `github-copilot`, whose `~/.copilot/skills` Ferry does not manage.
+- Ferry manages the roots of the agents `claude-code` (`~/.claude/skills`), `codex` and `universal` (`~/.agents/skills`), `cursor` (`~/.cursor/skills`), and `pi` (`~/.pi/agent/skills`).
+- Then run `ferry sync --dry-run` and `ferry sync`, or let `ferry watch` publish the skill.
+- After a sync, the skill directory is a symlink into the store. `gh skill list` and `gh skill update` skip symlinked directories, so they do not show the skill. Point them at the store:
+
+```sh
+gh skill list --dir ~/.ferry/store/skills
+gh skill update --dir ~/.ferry/store/skills --all
+```
+
+- Run `ferry sync` after the update, unless `ferry watch` runs.
+- `gh skill update --all` updates only the skills that have `gh` source metadata in `SKILL.md`. It skips the others. `--force` overwrites local edits.
+- Do not run `gh skill install` or `gh skill update` on the box. A new skill stays on the box, and the next sync discards a change to a managed skill.
+
+### Skills on the box
 
 A skill that you write on a box stays on that box, and the next sync can refuse or shadow it. `ferry status` lists it under `Box-only skills`. Tell the operator to run `ferry adopt --from-box <box> <skill>` on the operator machine. Do not run it yourself.
 

@@ -132,6 +132,39 @@ Install skills with `ferry skills add <source>`. It runs `npx skills add` and ad
 ferry skills add owner/repo --skill some-skill
 ```
 
+### Skills from `gh skill`
+
+You can also install skills with `gh skill` of the GitHub CLI, on the operator machine. `gh skill` is a preview feature of `gh` and can change.
+
+```sh
+gh skill install owner/repo some-skill --scope user --agent claude-code
+ferry sync
+```
+
+Always pass `--scope user` and `--agent`. The default scope is `project`, which Ferry does not carry. Without a terminal, the default agent is `github-copilot`.
+
+| `--agent` | Directory | Ferry carries it |
+| --- | --- | --- |
+| `claude-code` | `~/.claude/skills` | Yes |
+| `codex`, `universal` | `~/.agents/skills` | Yes |
+| `cursor` | `~/.cursor/skills` | Yes |
+| `pi` | `~/.pi/agent/skills` | Yes |
+| `github-copilot` | `~/.copilot/skills` | Only with a [custom harness](#a-custom-harness) for this directory |
+
+After a sync, each skill directory is a symlink into the store. `gh skill list` and `gh skill update` skip symlinked directories. Point them at the store:
+
+```sh
+gh skill list --dir ~/.ferry/store/skills
+gh skill update --dir ~/.ferry/store/skills --all
+ferry sync
+```
+
+`gh skill update --all` updates only the skills that have `gh` source metadata in `SKILL.md`. `--force` overwrites your local edits.
+
+Do not run `gh skill install` or `gh skill update` on a box. A new skill stays on the box, and the next sync discards a change to a managed skill.
+
+### Skills on a box
+
 A skill that an agent writes on a box stays on that box. `ferry status` lists it under `Box-only skills`. `ferry adopt --from-box <name> <skill>` copies it to the operator machine:
 
 1. The Ferry on the box runs the deny rules on the skill. A skill that fails a rule does not leave the box.
