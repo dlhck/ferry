@@ -89,7 +89,11 @@ struct CommandQueueView: View {
             }
             if let report {
                 if !report.online {
-                    ContentUnavailableView("The box is offline", systemImage: "bolt.horizontal.circle", description: Text(report.error ?? "").textSelection(.enabled))
+                    ContentUnavailableView {
+                        Label("The box is offline", systemImage: "bolt.horizontal.circle")
+                    } description: {
+                        Text(report.error ?? "").textSelection(.enabled)
+                    }
                 } else if let queue = report.queue {
                     live(queue)
                 } else {

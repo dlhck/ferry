@@ -75,7 +75,11 @@ struct NoSettings: View {
 
     var body: some View {
         if let error = model.configLoadError {
-            ContentUnavailableView("Cannot read the settings", systemImage: "gearshape", description: Text(error).textSelection(.enabled))
+            ContentUnavailableView {
+                Label("Cannot read the settings", systemImage: "gearshape")
+            } description: {
+                Text(error).textSelection(.enabled)
+            }
         } else if model.config == nil {
             ProgressView("Reading the settings...")
         } else {
