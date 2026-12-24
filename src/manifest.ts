@@ -9,7 +9,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { closeSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { closeSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync } from "node:fs";
 import type { Dirent } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
 import { GATEWAY_URL_PREFIX } from "./mcp-gateway/url.ts";
@@ -30,6 +30,8 @@ export function instructionStorePath(file: string): string {
 }
 /** The skills of the local store checkout, relative to the source home. */
 const STORE_SKILLS = ".ferry/store/skills";
+/** The extra roots of the local store checkout, relative to the source home. */
+const STORE_ROOTS = ".ferry/store/roots";
 
 type DenyVerdict = "refuse" | "skip";
 
@@ -51,7 +53,7 @@ export type DenyRuleDescription = {
  * a box whose number is lower than this one, because older rules can pass a
  * file that this machine refuses.
  */
-export const DENY_RULES_VERSION = 11;
+export const DENY_RULES_VERSION = 12;
 
 const DENY_RULES = {
   dotenv: { code: "dotenv", reason: "environment file", verdict: "refuse" },
@@ -116,6 +118,11 @@ const DENY_RULES = {
     reason: "hook entry that refers to a home path outside the managed set",
     verdict: "skip",
   },
+  "settings-path": {
+    code: "settings-path",
+    reason: "added settings key that refers to a home path outside the managed set",
+    verdict: "skip",
+  },
   history: { code: "history", reason: "session history", verdict: "skip" },
   database: { code: "database", reason: "sqlite or other database file", verdict: "skip" },
   cache: { code: "cache", reason: "cache or build output", verdict: "skip" },
@@ -160,6 +167,10 @@ const NOTES = {
   "not-a-directory": { code: "not-a-directory", reason: "not a skill directory" },
   "broken-link": { code: "broken-link", reason: "broken symlink" },
   "not-a-file": { code: "not-a-file", reason: "not a regular file" },
+  "outside-link": {
+    code: "outside-link",
+    reason: "link that does not lead into ~/.ferry/store. Put the file or directory itself there, or remove it from paths in the config",
+  },
   "ferry-backup": { code: "ferry-backup", reason: "Ferry backup directory" },
   "invalid-settings": { code: "invalid-settings", reason: "settings file that is not a JSON object" },
   "too-large": { code: "too-large", reason: "too large for Ferry to check" },
@@ -259,6 +270,8 @@ const MCP_CREDENTIAL_KEYS = [
   "env_vars",
   "args",
 ];
+/** The keys that hold request headers in an added settings key. */
+const HEADER_KEYS = ["headers", "http_headers", "env_http_headers"];
 const SECRET_PARAMETER = /token|secret|credential|password|api.?key/i;
 /** Words in a hook command that name a file under the home: `~/x`, `$HOME/x`, `${HOME}/x`. */
 const HOME_REFERENCE = /^(?:~|\$HOME|\$\{HOME\})\/(.*)$/;
@@ -431,8 +444,22 @@ export type SeedSkill = { readonly name: string; readonly files: readonly SeedFi
 /** One instruction file of a harness. `path` is relative to the home, such as `.claude/CLAUDE.md`. */
 export type Instructions = { readonly path: string; readonly bytes: Uint8Array };
 
-/** One extra root, such as `.claude/agents`. `path` is relative to the home. */
+/**
+ * One extra root, such as `.claude/agents`. `path` is relative to the home. A
+ * root that is a single file, such as `.claude/keybindings.json`, has one file
+ * with an empty path.
+ */
 export type SeedRoot = { readonly path: string; readonly files: readonly SeedFile[] };
+
+/** The path of a file of an extra root, relative to the home. */
+export function rootFilePath(root: SeedRoot, file: SeedFile): string {
+  return posix.join(root.path, file.path);
+}
+
+/** True when the extra root is a single file. */
+export function isFileRoot(root: SeedRoot): boolean {
+  return root.files[0]?.path === "";
+}
 
 /** The carried keys of one harness settings file, as JSON. `harness` is the harness id. */
 export type SeedSettings = { readonly harness: string; readonly bytes: Uint8Array };
@@ -606,6 +633,19 @@ export function readSeed(
     } catch {
       continue;
     }
+    const added = harnesses.some((harness) => harness.added?.roots.includes(path));
+    // Adopt cannot replace such a link, so refuse it before the publish.
+    if (added && lstatSync(root).isSymbolicLink() && realPath(root) !== realPath(join(home, STORE_ROOTS, path))) {
+      forbidden.push(note(root, NOTES["outside-link"]));
+      continue;
+    }
+    if (added && stat.isFile()) {
+      const bytes = readFileSync(root);
+      const hits = carriedContentHits(root, bytes);
+      forbidden.push(...hits);
+      if (hits.length === 0) roots.push({ path, files: [{ path: "", bytes, executable: (stat.mode & 0o100) !== 0 }] });
+      continue;
+    }
     if (!stat.isDirectory()) {
       leftovers.push(note(root, NOTES["not-a-directory"]));
       continue;
@@ -619,7 +659,7 @@ export function readSeed(
   const settings: SeedSettings[] = [];
   for (const harness of harnesses) {
     if (!harness.settings) continue;
-    const carried = readSettings(home, harness.settings, harnesses, forbidden, leftovers);
+    const carried = readSettings(home, harness.settings, harness.added?.keys ?? [], harnesses, forbidden, leftovers);
     if (carried) settings.push({ harness: harness.id, bytes: carried });
   }
 
@@ -954,6 +994,11 @@ export function redactTokens(text: string): string {
 /** The token patterns as one POSIX extended regular expression, for `grep -E` on a box. It has no guard. */
 export const TOKEN_ERE = TOKEN_SOURCES.join("|");
 
+/** A settings key name that Ferry can print, else null. A key is free text and can hold a token. */
+export function printableKey(key: string): string | null {
+  return PRINTED_KEY.test(key) && !holdsToken(key) ? key : null;
+}
+
 /** Name each token kind found in `bytes`. The hit never holds the token itself. */
 export function tokenHits(path: string, bytes: Uint8Array): ForbiddenHit[] {
   const text = Buffer.from(bytes).toString("latin1");
@@ -1036,11 +1081,13 @@ function denyRuleFor(entryName: string, isDirectory: boolean): DenyRule | null {
 /**
  * Read only the listed keys from a JSON or TOML settings file. The file itself never
  * leaves the machine. `null` means the file is missing or refused. A hook entry
- * that refers to an unmanaged home path is left out and noted in `leftovers`.
+ * that refers to an unmanaged home path is left out and noted in `leftovers`,
+ * and so is a key of `added`, the keys that the config added.
  */
 function readSettings(
   home: string,
   settings: NonNullable<HarnessDescriptor["settings"]>,
+  added: readonly string[],
   harnesses: readonly HarnessDescriptor[],
   forbidden: ForbiddenHit[],
   leftovers: Leftover[],
@@ -1069,6 +1116,28 @@ function readSettings(
   }
   if (Object.hasOwn(carried, "hooks")) {
     carried.hooks = withoutUnmanagedHooks(path, carried.hooks, home, harnesses, leftovers);
+  }
+  // Ferry does not know the shape of an added key, so each text in it gets the secret and path rules.
+  const secrets: ForbiddenHit[] = [];
+  for (const key of added) {
+    if (!Object.hasOwn(carried, key)) continue;
+    const entry = { [key]: carried[key] };
+    const texts = textsOf(entry);
+    secrets.push(...secretKeyHits(path, secretKeys(entry)));
+    if (texts.some(hasUrlCredential)) secrets.push({ ...note(path, DENY_RULES["secret-field"]), reason: `key ${key} holds a URL with a credential` });
+    if (HEADER_KEYS.some((name) => hasKey(entry, name))) secrets.push(note(path, DENY_RULES["settings-credential"]));
+    const words = [...new Set(texts.flatMap((text) => unmanagedWords(text, home, harnesses)))];
+    if (words.length === 0) continue;
+    delete carried[key];
+    leftovers.push({
+      path,
+      code: DENY_RULES["settings-path"].code,
+      reason: `key ${key} refers to ${redactTokens(words.join(", "))}, outside the managed set`,
+    });
+  }
+  if (secrets.length > 0) {
+    forbidden.push(...secrets);
+    return null;
   }
   const bytes = Buffer.from(`${JSON.stringify(carried, null, 2)}\n`);
   // A marketplace or hook can send request headers, and a header can hold a credential.
@@ -1678,7 +1747,16 @@ function managedPath(path: string, harnesses: readonly HarnessDescriptor[]): boo
     ...(ownsSkills(harness) ? [harness.skillRoot as string] : []),
     ...(harness.extraRoots ?? []),
   ]);
-  return files.includes(normal) || roots.some((root) => normal.startsWith(`${root}/`));
+  // An added root can be a single file.
+  const added = harnesses.flatMap((harness) => harness.added?.roots ?? []);
+  return files.includes(normal) || added.includes(normal) || roots.some((root) => normal.startsWith(`${root}/`));
+}
+
+/** Each string and each object key in `value`, at any depth. */
+function textsOf(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (typeof value !== "object" || value === null) return [];
+  return Object.entries(value).flatMap(([key, child]) => (Array.isArray(value) ? textsOf(child) : [key, ...textsOf(child)]));
 }
 
 function hasKey(value: unknown, key: string): boolean {

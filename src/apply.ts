@@ -1,6 +1,7 @@
 /** Plan and commit one-way links from a target home into a store checkout. */
 
 import {
+  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -500,7 +501,7 @@ function inspectLocalTarget(request: TargetInspectionRequest): TargetInspection 
   }
   const rootSources = new Set<string>();
   for (const target of request.rootTargets) {
-    if (isDirectory(target.source)) rootSources.add(target.source);
+    if (existsSync(target.source)) rootSources.add(target.source);
     paths.set(target.path, inspectLocalPath(target.path));
     paths.set(target.backupPath, inspectLocalPath(target.backupPath));
   }
@@ -623,14 +624,6 @@ function currentTimestamp(): string {
 function isFile(path: string): boolean {
   try {
     return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
   } catch {
     return false;
   }

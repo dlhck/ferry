@@ -83,6 +83,7 @@ import {
 } from "./integrations/command.ts";
 import { Link, type LinkOptions } from "./link.ts";
 import { loadRegistry, offHarnesses, type Registry } from "./registry/load.ts";
+import { uncarriedLines, uncarriedSettings } from "./uncarried-settings.ts";
 import {
   formatBriefStatus,
   formatStatus,
@@ -380,6 +381,7 @@ const JSON_RESULTS: Record<string, string> = {
     "{ current, latest, updated, state, services: [{ service, action, message }], skill }. state is updated, up-to-date, or not-ready. not-ready: the release latest does not have its files yet, and Ferry did not start the update. skill is the message of the skill update, or null. The output of the installer goes to stderr",
   "config get":
     "{ schemaVersion: 1, notifications: { agents }, boxes: [{ name, mcpGateway, mcpGatewayShared, agentMemoryMax, projects, stdioServers }], warnings }. stdioServers is [] when Ferry cannot read the MCP servers of this machine. Then result.warnings has the reason. Without a warning, result has no warnings key",
+  "config uncarried": "{ harnesses: [{ harness, file, addable, refused, hidden }] }. hidden is the number of keys whose name Ferry does not print",
   "config set": "{ changed, box, key, syncNeeded }. box is null for notifications.agents",
   "config unset": "{ changed, box, key, syncNeeded }. box is null for notifications.agents",
   "box list": "{ boxes: [{ name, transport, destination, default }] }",
@@ -2386,6 +2388,32 @@ lost after a change.`);
       });
       report(result, (result) => {
         for (const line of configGetLines(result)) writeLine(line);
+      });
+    });
+  configCommand
+    .command("uncarried")
+    .description("List the settings keys of this machine that Ferry does not sync")
+    .addHelpText("after", `
+Ferry prints only the key names, never a value.
+
+Add keys, files, and directories in ~/.ferry/config.toml. Put each list on one
+line. A path is a name directly inside ~/.claude or ~/.codex:
+
+  [settings.claude]
+  keys = ["outputStyle", "statusLine"]
+  paths = ["output-styles", "rules", "keybindings.json"]
+
+  [settings.codex]
+  keys = ["personality"]
+  paths = ["prompts", "rules"]
+
+The deny rules apply to each added key and file. Ferry refuses a key that is
+known to hold a secret, such as env, and skips an added key that refers to a
+home path that the box does not get.`)
+    .action(() => {
+      const result = { harnesses: uncarriedSettings((dependencies.home ?? homedir)(), registry().harnesses) };
+      report(result, (result) => {
+        for (const line of uncarriedLines(result.harnesses)) writeLine(line);
       });
     });
   for (const unset of [false, true]) {

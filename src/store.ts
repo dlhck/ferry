@@ -16,12 +16,12 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { instructionStorePath, type Seed, type SeedFile } from "./manifest.ts";
+import { instructionStorePath, isFileRoot, rootFilePath, type Seed, type SeedFile } from "./manifest.ts";
 import type { HarnessDescriptor } from "./registry/types.ts";
 
 const STORE_DIRECTORY = ".ferry/store";
 const DEFAULT_COMMIT_MESSAGE = "chore: update ferry snapshot";
-const METADATA_FILE = "ferry.json";
+export const METADATA_FILE = "ferry.json";
 /** The shared instruction file. A publish writes it only when the home has it. */
 const SHARED_INSTRUCTIONS = "AGENTS.md";
 /** The paths that a publish writes. */
@@ -507,6 +507,16 @@ function refuseUnusableStore(path: string): void {
   }
 }
 
+/** The settings keys and extra roots of each harness id in the ferry.json text of a snapshot tree, or null when it has none. */
+export function carriedLayout(
+  metadata: Uint8Array | null,
+): ReadonlyMap<string, { readonly keys: readonly string[]; readonly roots: readonly string[] }> | null {
+  if (!metadata) return null;
+  const { managedHarnesses } = JSON.parse(decode(metadata)) as { managedHarnesses?: readonly HarnessDescriptor[] };
+  if (!managedHarnesses) return null;
+  return new Map(managedHarnesses.map((harness) => [harness.id, { keys: harness.settings?.keys ?? [], roots: harness.extraRoots ?? [] }]));
+}
+
 function writeSeed(root: string, seed: Seed, metadata: string): void {
   const skills = join(root, "skills");
   rmSync(skills, { recursive: true, force: true });
@@ -525,9 +535,9 @@ function writeSeed(root: string, seed: Seed, metadata: string): void {
   rmSync(roots, { recursive: true, force: true });
   mkdirSync(roots, { recursive: true });
   for (const extra of seed.roots) {
-    mkdirSync(join(roots, extra.path), { recursive: true });
+    if (!isFileRoot(extra)) mkdirSync(join(roots, extra.path), { recursive: true });
     for (const file of extra.files) {
-      const target = join(roots, extra.path, file.path);
+      const target = join(roots, rootFilePath(extra, file));
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, file.bytes, { mode: fileMode(file) });
     }
@@ -562,7 +572,7 @@ function seedEntries(seed: Seed, metadata: string): Map<string, { bytes: Uint8Ar
     for (const file of skill.files) files.set(`skills/${skill.name}/${file.path}`, file);
   }
   for (const root of seed.roots) {
-    for (const file of root.files) files.set(`roots/${root.path}/${file.path}`, file);
+    for (const file of root.files) files.set(`roots/${rootFilePath(root, file)}`, file);
   }
   return files;
 }
@@ -580,7 +590,7 @@ function seedFiles(seed: Seed, metadata: string): Map<string, Uint8Array> {
     for (const file of skill.files) files.set(`skills/${skill.name}/${file.path}`, file.bytes);
   }
   for (const root of seed.roots) {
-    for (const file of root.files) files.set(`roots/${root.path}/${file.path}`, file.bytes);
+    for (const file of root.files) files.set(`roots/${rootFilePath(root, file)}`, file.bytes);
   }
   for (const entry of seed.settings) files.set(`settings/${entry.harness}.json`, entry.bytes);
   return files;

@@ -25,7 +25,7 @@ import {
   type PartialOperatorConfig,
 } from "./config.ts";
 import { hasNoBox, resolveBoxes, snapshotGit, type ResolvedBox } from "./boxes.ts";
-import { carriedContentHits, denyRules, readSeed as readManifest, type StoreUpdate } from "./manifest.ts";
+import { carriedContentHits, denyRules, readSeed as readManifest, rootFilePath, type StoreUpdate } from "./manifest.ts";
 import { Link, type LinkOptions, type LinkResult, type RunOptions } from "./link.ts";
 import {
   loadRegistry as loadEffectiveRegistry,
@@ -35,7 +35,7 @@ import {
 } from "./registry/load.ts";
 import type { HarnessDescriptor, ToolDescriptor } from "./registry/types.ts";
 import { openStore as openSnapshotStore, skillChanged, type PublishResult } from "./store.ts";
-import { adoptPublishedSkills } from "./adopt.ts";
+import { adoptPublishedSkills, releaseRoots } from "./adopt.ts";
 import { installBoxPlugins, mergeBoxSettings } from "./box-settings.ts";
 import { NOTIFY_PROBE_COMMAND, withNotifyHooks } from "./notify.ts";
 import { MESSAGING_DIR } from "./messaging/setup.ts";
@@ -141,6 +141,8 @@ export type SyncPlan = {
   readonly boxInstructions?: string;
   /** Carried settings keys whose local value differs from the local store checkout. */
   readonly settingsChanges: readonly SettingsChange[];
+  /** What the `[settings.<harness>]` tables of the config add: the carried keys, and each carried file relative to the home. Not set without such a table. */
+  readonly addedSettings?: readonly { readonly harness: string; readonly keys: readonly string[]; readonly files: readonly string[] }[];
   /** The carried MCP servers, as `harness/server`. */
   readonly mcpServers: readonly string[];
   /** Skills whose store copy the publish replaces with a real directory in one harness root. */
@@ -336,7 +338,7 @@ export async function runSync(
       }, operatorSteps);
   if (planned !== (input.dryRun ? 1 : operatorSteps + BOX_STEPS)) progress.plan(planned);
   for (const leftover of seed.leftovers) {
-    const label = leftover.code === "hook-path" ? "hook" : leftover.code === "mcp-local" || leftover.code === "mcp-path" || leftover.code === "mcp-script" || leftover.code === "mcp-app-bundle" ? "MCP server" : null;
+    const label = leftover.code === "hook-path" ? "hook" : leftover.code === "settings-path" ? "setting" : leftover.code === "mcp-local" || leftover.code === "mcp-path" || leftover.code === "mcp-script" || leftover.code === "mcp-app-bundle" ? "MCP server" : null;
     if (!label) continue;
     warn(`Skipped ${label}: ${leftover.reason}: ${leftover.path}`);
   }
@@ -393,6 +395,8 @@ export async function runSync(
                   home,
                   harnesses: registry.harnesses,
                 });
+            // The publish removes the roots that the seed does not carry, so this machine first gets its own files back.
+            releaseRoots(home, registry.harnesses, new Set(harnesses.flatMap((harness) => harness.extraRoots ?? [])));
             return { storePath: store.path, publication: await store.publish(seed, input.message) };
           } finally {
             releaseStore();
@@ -626,7 +630,7 @@ async function applyOnBox(context: {
         });
         // The box has no operator config, so ferry whoami on the box reads the paths from this record.
         const result = await link.run(
-          recordManagedPathsCommand(required(plan.remoteHome), box.name, instructions !== null, applied.managed),
+          recordManagedPathsCommand(required(plan.remoteHome), box.name, instructions !== null, applied.managed, harnesses),
         );
         if (!result.ok) {
           throw new Error(
@@ -1172,6 +1176,16 @@ function makePlan(
   const off = offHarnesses(registry, box.tools);
   const harnesses = registry.harnesses.filter((harness) => !off.includes(harness));
   const on = (entry: { readonly harness: string }) => harnesses.some((harness) => harness.id === entry.harness);
+  const addedSettings = harnesses.flatMap(({ id, added }) => {
+    if (!added) return [];
+    const entry = seed.settings.find((candidate) => candidate.harness === id);
+    const carried = entry ? (JSON.parse(Buffer.from(entry.bytes).toString()) as Record<string, unknown>) : {};
+    return [{
+      harness: id,
+      keys: added.keys.filter((key) => Object.hasOwn(carried, key)),
+      files: seed.roots.filter((root) => added.roots.includes(root.path)).flatMap((root) => root.files.map((file) => rootFilePath(root, file))),
+    }];
+  });
   return {
     operator: config.publisher,
     gitRemote: config.snapshotUrl,
@@ -1183,6 +1197,7 @@ function makePlan(
     force: input.force === true,
     ...(instructions ? { boxInstructions: instructions.path } : {}),
     settingsChanges: settingsChanges(localCheckout, harnesses, seed),
+    ...(addedSettings.length > 0 ? { addedSettings } : {}),
     mcpServers: seed.mcp.filter(on).flatMap((entry) => entry.servers.map((server) => `${entry.harness}/${server.name}`)),
     storeUpdates: seed.storeUpdates,
     paseoProfiles: box.profiles === null ? null : box.profiles.map(profileName),
@@ -1271,6 +1286,10 @@ function printPlan(plan: SyncPlan, gitAuth: GitAuth, writeLine: (line: string) =
         plan.settingsChanges.map((change) => `${change.harness}: ${change.keys.join(", ")}`).join("; ") ||
         "none"
       }`,
+      ...(plan.addedSettings ?? []).map(
+        ({ harness, keys, files }) =>
+          `Added by [settings.${harness}]: keys ${keys.join(", ") || "none"}; files ${files.map((file) => `~/${file}`).join(", ") || "none"}`,
+      ),
       `MCP servers: declare on the box, and keep the other box servers: ${plan.mcpServers.join(", ") || "none"}`,
       `Box PATH: ${plan.pathDirs.map((dir) => `~/${dir}`).join(", ")} -> the ferry block of ~/.profile${
         plan.paseoProfiles === null ? "" : UNIT_PLAN

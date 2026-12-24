@@ -20,6 +20,7 @@ export type OperatorConfig = {
   readonly status?: StatusLimitsConfig;
   readonly integrations?: IntegrationsConfig;
   readonly tools?: ToolsConfig;
+  readonly settings?: SettingsConfig;
   readonly provider?: ProviderConfig;
   readonly notifications?: NotificationsConfig;
   readonly messaging?: MessagingConfig;
@@ -124,6 +125,16 @@ export type ToolDefinition = {
   readonly auth_status?: string;
   readonly auth_login?: string;
   readonly auth_hosts?: readonly string[];
+};
+
+/**
+ * The `[settings.<harness>]` tables, by harness id. `keys` names more
+ * top-level keys of the settings file to carry. `paths` names more files and
+ * directories to carry, directly inside the harness directory, such as `rules`
+ * for `~/.claude/rules`. The registry checks the harness, the keys, and the paths.
+ */
+export type SettingsConfig = {
+  readonly [harness: string]: { readonly keys?: readonly string[]; readonly paths?: readonly string[] };
 };
 
 /** The policy that the config sets for a tool, or undefined for the default of its kind. */
@@ -248,6 +259,7 @@ export type PartialOperatorConfig = {
   readonly status?: StatusLimitsConfig;
   readonly integrations?: IntegrationsConfig;
   readonly tools?: ToolsConfig;
+  readonly settings?: SettingsConfig;
   readonly provider?: ProviderConfig;
   readonly notifications?: NotificationsConfig;
   readonly messaging?: MessagingConfig;
@@ -328,6 +340,7 @@ export function readConfig(home = homedir()): PartialOperatorConfig | null {
     status?: Record<string, number>;
     integrations?: IntegrationsConfig;
     tools?: Record<string, ToolPolicy | Record<string, unknown>>;
+    settings?: Record<string, { keys?: string[]; paths?: string[] }>;
     provider?: { hetzner?: Record<string, string> };
     notifications?: NotificationsConfig;
     messaging?: MessagingConfig;
@@ -335,6 +348,7 @@ export function readConfig(home = homedir()): PartialOperatorConfig | null {
   let section = "";
   let harness: Record<string, string> | null = null;
   let tool: Record<string, unknown> | null = null;
+  let settings: { keys?: string[]; paths?: string[] } | null = null;
   const definitions: [string, Record<string, unknown>][] = [];
   const boxes: ParsedBox[] = [];
   const boxTables = new Set<string>();
@@ -344,6 +358,7 @@ export function readConfig(home = homedir()): PartialOperatorConfig | null {
   for (const sourceLine of readFileSync(path, "utf8").split(/\r?\n/)) {
     const line = sourceLine.trim();
     if (line === "" || line.startsWith("#")) continue;
+    if (line.startsWith("[")) settings = null;
     if (line === "[host]") {
       section = "[host]";
       harness = null;
@@ -404,9 +419,35 @@ export function readConfig(home = homedir()): PartialOperatorConfig | null {
       continue;
     }
 
+    const settingsHeader = /^\[settings\.([A-Za-z0-9_-]+)\]$/.exec(line);
+    if (settingsHeader) {
+      const id = settingsHeader[1] ?? "";
+      if (config.settings?.[id] !== undefined) throw new ConfigError(`duplicate table ${line} in ${path}`);
+      section = line;
+      harness = null;
+      tool = null;
+      box = null;
+      settings = {};
+      config.settings = { ...config.settings, [id]: settings };
+      continue;
+    }
+
     const match = /^([A-Za-z0-9_-]+)\s*=\s*(.+)$/.exec(line);
     if (!match) throw new ConfigError(`unsupported line ${line} in ${path}`);
     const [, key = "", encoded = ""] = match;
+    if (settings) {
+      if (key !== "keys" && key !== "paths") {
+        throw new ConfigError(`unknown key ${key} in ${section} of ${path}. Known keys: keys, paths`);
+      }
+      const list = parseJson(encoded);
+      if (!Array.isArray(list) || list.some((item) => typeof item !== "string" || item === "")) {
+        throw new ConfigError(
+          `invalid value for ${key} in ${section} of ${path}. Use a list of strings on one line, such as ${key === "keys" ? '["outputStyle"]' : '["rules"]'}.`,
+        );
+      }
+      settings[key] = list;
+      continue;
+    }
     if (tool) {
       readToolKey(tool, key, encoded, section, path);
       continue;
@@ -730,6 +771,12 @@ export function writeConfig(config: OperatorConfig | BoxesOperatorConfig, home =
       ...statusLines(config.status),
       ...integrationLines(config.integrations, "integrations"),
       ...toolLines(config.tools ?? {}),
+      ...Object.entries(config.settings ?? {}).flatMap(([id, { keys, paths }]) => [
+        `[settings.${id}]`,
+        ...(keys ? [`keys = ${JSON.stringify(keys)}`] : []),
+        ...(paths ? [`paths = ${JSON.stringify(paths)}`] : []),
+        "",
+      ]),
       ...hetznerLines(config.provider?.hetzner),
       ...(config.notifications?.agents !== undefined ? ["[notifications]", `agents = ${config.notifications.agents}`, ""] : []),
       ...(config.messaging?.relay !== undefined ? ["[messaging]", `relay = ${JSON.stringify(config.messaging.relay)}`, ""] : []),

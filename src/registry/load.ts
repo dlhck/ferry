@@ -5,23 +5,25 @@
  * `[tools.<id>]` tables of the operator config at `~/.ferry/config.toml`, so
  * this function never reads a file and never loads code. An entry may add a
  * harness or a tool. No entry may reuse a registered id or name a path outside
- * the home. No harness may name a path the deny set in Manifest already
+ * the home. A `[settings.<harness>]` table may add settings keys and paths to a
+ * builtin harness that accepts them. No harness may name a path the deny set in Manifest already
  * covers, take a path another harness already owns, or root skills anywhere
  * but a skills directory. No tool may depend on an unknown tool or on itself
  * through a cycle.
  */
 
-import { isAbsolute } from "node:path";
+import { isAbsolute, posix } from "node:path";
 import { quoteShell } from "../box-settings.ts";
-import { toolPolicy, type ToolDefinition, type ToolsConfig } from "../config.ts";
+import { toolPolicy, type SettingsConfig, type ToolDefinition, type ToolsConfig } from "../config.ts";
 import { deniedSegment } from "../manifest.ts";
 import { BUILTIN_HARNESSES, BUILTIN_TOOLS } from "./builtin.ts";
 import type { HarnessDescriptor, ToolDescriptor } from "./types.ts";
 
-/** Parsed operator config: the `[[harness]]` entries and the `[tools]` table. */
+/** Parsed operator config: the `[[harness]]` entries, the `[tools]` table, and the `[settings.<harness>]` tables. */
 export type RegistryConfig = {
   readonly harness?: readonly unknown[];
   readonly tools?: ToolsConfig;
+  readonly settings?: SettingsConfig;
 };
 
 export type Registry = {
@@ -38,6 +40,7 @@ export type RegistryProblem = {
     | "denied-path"
     | "invalid-skill-root"
     | "path-collision"
+    | "refused-key"
     | "unknown-dependency"
     | "dependency-cycle";
   readonly reason: string;
@@ -61,7 +64,12 @@ export function offHarnesses(registry: Registry, tools: ToolsConfig | undefined)
 /** Merge the config into the builtin registry, or refuse and name every problem. */
 export function loadRegistry(config: RegistryConfig = {}): RegistryResult {
   const problems: RegistryProblem[] = [];
-  const harnesses = [...BUILTIN_HARNESSES];
+  const harnesses = BUILTIN_HARNESSES.map((harness) => withSettings(harness, config.settings?.[harness.id], problems));
+  for (const id of Object.keys(config.settings ?? {})) {
+    if (BUILTIN_HARNESSES.some((harness) => harness.id === id && harness.refused)) continue;
+    const known = BUILTIN_HARNESSES.filter((harness) => harness.refused).map((harness) => harness.id);
+    problems.push({ code: "invalid-entry", reason: `[settings.${id}] names no harness with settings. Use ${known.join(" or ")}` });
+  }
   const tools = [...BUILTIN_TOOLS];
 
   for (const [index, entry] of (config.harness ?? []).entries()) {
@@ -103,6 +111,57 @@ export function loadRegistry(config: RegistryConfig = {}): RegistryResult {
 
   if (problems.length > 0) return { ok: false, problems };
   return { ok: true, harnesses, tools };
+}
+
+/** A top-level settings key. It goes into box scripts, and Ferry carries a whole top-level value. */
+const SETTINGS_KEY = /^[A-Za-z0-9_-]+$/;
+/** The name of a file or directory directly inside a harness directory. */
+const PATH_NAME = /^\w[\w.-]*$/;
+
+/** The builtin harness with the keys and paths of its `[settings.<harness>]` table. An entry that is already carried changes nothing. */
+function withSettings(
+  harness: HarnessDescriptor,
+  table: SettingsConfig[string] | undefined,
+  problems: RegistryProblem[],
+): HarnessDescriptor {
+  const { settings, refused } = harness;
+  if (!table || !settings || !refused) return harness;
+  const label = `[settings.${harness.id}]`;
+  const directory = posix.dirname(settings.file);
+
+  const keys = [...new Set(table.keys ?? [])].filter((key) => !settings.keys.includes(key));
+  for (const key of keys) {
+    if (!SETTINGS_KEY.test(key)) {
+      problems.push({ code: "invalid-entry", reason: `${label} key ${key} is not the name of a top-level key` });
+    } else if (refused.keys.includes(key)) {
+      problems.push({ code: "refused-key", reason: `${label} key ${key} can hold a secret or a value of this machine, so Ferry never carries it as a setting` });
+    }
+  }
+
+  const roots: string[] = [];
+  for (const name of new Set(table.paths ?? [])) {
+    const path = `${directory}/${name}`;
+    if (harness.extraRoots?.includes(path)) continue;
+    // A case-folding filesystem opens Sessions and sessions as one directory.
+    const same = (other: string | undefined) => other?.toLowerCase() === path.toLowerCase();
+    const denied = deniedSegment(name, "file") ?? deniedSegment(name, "directory");
+    if (!PATH_NAME.test(name)) {
+      problems.push({ code: "unsafe-path", reason: `${label} path ${name} must be the name of a file or directory directly inside ~/${directory}, such as rules` });
+    } else if (denied) {
+      problems.push({ code: "denied-path", reason: `${label} path ${name} names a ${denied.reason}` });
+    } else if (refused.paths.some((other) => same(`${directory}/${other}`))) {
+      problems.push({ code: "denied-path", reason: `${label} path ${name} holds state of this machine, so Ferry never carries it` });
+    } else if ([settings.file, harness.skillRoot, harness.instructionFile, ...(harness.extraRoots ?? []), ...roots].some(same)) {
+      problems.push({ code: "path-collision", reason: `${label} path ${name} is a path that Ferry already manages` });
+    } else roots.push(path);
+  }
+
+  return {
+    ...harness,
+    settings: { ...settings, keys: [...settings.keys, ...keys] },
+    extraRoots: [...(harness.extraRoots ?? []), ...roots],
+    added: { keys, roots },
+  };
 }
 
 function readHarness(
