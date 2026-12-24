@@ -3,6 +3,7 @@ import type { ApplyAction, ApplyPlan } from "./apply.ts";
 import type { AuthProviderStatus, AuthStatusReport, McpLoginStatus } from "./auth-start.ts";
 import type { BoxMcpIssue } from "./box-mcp.ts";
 import type { BoxResources, ResourceLimits } from "./box-resources.ts";
+import type { QueueSummary } from "./queue/service.ts";
 import type { BoxWork, ProjectWork } from "./box-work.ts";
 import type { GitAuth } from "./config.ts";
 import { parseGitIdentity, type GitIdentity } from "./git-identity.ts";
@@ -83,6 +84,10 @@ export type BoxStatusDependencies = {
   readonly resources?: {
     read(): BoxResources | null;
     readonly limits: ResourceLimits;
+  };
+  /** The command queue that the probe read. Absent for a box without `command_queue`. Only the brief check reads it. */
+  readonly commandQueue?: {
+    read(): QueueSummary | null;
   };
 };
 
@@ -272,6 +277,11 @@ export type BriefBoxStatus = {
    * Null when the box is offline or the gateway check failed.
    */
   readonly mcpGateway: BriefGatewayStatus | null;
+  /**
+   * The counts of the command queue. Null when the box is offline or the queue service does not run.
+   * Absent for a box without `command_queue`.
+   */
+  readonly commandQueue?: QueueSummary | null;
 };
 
 /** The gateway state of the brief report. It has no port, no key, and no env value. */
@@ -330,7 +340,7 @@ async function composeBriefBox(box: BoxStatusDependencies, progress: Progress): 
     if (box.mcpGateway) progress.skip(GATEWAY_STEP, OFFLINE);
     if (box.messaging) progress.skip(MESSAGING_STEP, OFFLINE);
     if (box.tools) progress.skip("Checking tools on the box", OFFLINE);
-    return { ...base, online: false, error, summary: cutMiddle(error, SUMMARY_LIMIT), issues: [], resources: null, mcpGateway: null };
+    return { ...base, online: false, error, summary: cutMiddle(error, SUMMARY_LIMIT), issues: [], resources: null, mcpGateway: null, ...(box.commandQueue ? { commandQueue: null } : {}) };
   }
 
   const resources = box.resources?.read() ?? null;
@@ -457,7 +467,7 @@ async function composeBriefBox(box: BoxStatusDependencies, progress: Progress): 
 
   if (box.hookPaths) issues.push(...box.hookPaths().map(hookIssue));
 
-  return { ...base, online: true, error: null, summary: null, issues, resources, mcpGateway };
+  return { ...base, online: true, error: null, summary: null, issues, resources, mcpGateway, ...(box.commandQueue ? { commandQueue: box.commandQueue.read() } : {}) };
 }
 
 /**

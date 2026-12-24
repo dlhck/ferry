@@ -54,6 +54,9 @@ struct MenuContent: View {
                     if let error = box.error {
                         lines(error)
                     }
+                    if let title = box.commandQueue?.title {
+                        Text(title)
+                    }
                     ForEach(Array(box.issues.enumerated()), id: \.offset) { _, issue in
                         item(issue)
                     }

@@ -143,12 +143,23 @@ Each box of the report also has `mcpGateway`, the state of its [MCP gateway](box
 - `mcpGateway` is `null` when the box is offline or the gateway check failed. A status file of Ferry 0.11.0 or earlier has no `mcpGateway`.
 - The field has no port, no key, no token, and no env value.
 
+A box with [`command_queue`](boxes.md#watch-the-commands-of-the-agents) also has `commandQueue`, the counts at the time of the check:
+
+```json
+"commandQueue": { "mode": "watch", "running": 3, "waiting": 2, "longestWaitSeconds": 100 }
+```
+
+- `running` counts the shell commands of the agents. In watch-only mode, each command runs, so `running` includes the commands that would wait.
+- `waiting` counts the commands that the queue would hold now. `longestWaitSeconds` is the longest wait of these commands.
+- `commandQueue` is `null` when the box is offline or the queue service does not run. It is absent when `command_queue` is off.
+
 ## The macOS menu bar app
 
 `ferry menubar install` installs a menu bar app that shows the report of `ferry status --brief` for each box. The app reads `~/.ferry/status.json`, so `ferry watch` must run.
 
 - Each item has a short title, such as `codex/node_repl: command not on the box`. Its submenu has the full message, the Ferry command that fixes it, and Copy. Copy puts the command on the clipboard, or the message when the item has no command.
 - Click an item with a Ferry command to run it in Terminal.
+- A box with [`command_queue`](boxes.md#watch-the-commands-of-the-agents) shows a line such as `3 running · 2 would wait (longest 1m 40s)` while agents run commands. The counts are from the last check. The first line of the menu shows its age.
 - The app shows the ports of each running `ferry tunnel --follow`. Click a port to open it in the browser.
 - The app sends a macOS notification when a box goes offline, a login or MCP login needs a login, or a tool has drift. Turn off Notifications in the menu to stop them.
 - With [agent notifications](#agent-notifications) on, the app also sends a notification when an agent on a box ends its turn or waits for input.
@@ -177,6 +188,18 @@ Select a row to see the items of the box with the full message, the fix command,
 
 The MCP gateway part of a box shows the gateway state, the reason when the gateway is stopped or unavailable, and each gateway server with its state.
 
+### The command queue in the window
+
+A box with [`command_queue`](boxes.md#watch-the-commands-of-the-agents) has a Command queue part. It shows:
+
+- CPU pressure: the part of the last 10 seconds in which a process waited for a CPU.
+- Memory: the used memory of the box.
+- The commands of the agents in groups: Running, Would slow down, Would pause, and Would wait. Each command has its short name, harness, project, time, memory, and CPUs. A command that would wait also has the reason and the wait time. The arguments of a command are never shown.
+
+While the box is selected and the window is open, the app runs `ferry ps --box <name> --json`, waits 5 seconds, and runs it again. It stops when you select another box or close the window. When a read fails, the part shows the error and keeps the last values.
+
+The part only shows the queue. It has no action that starts, stops, or moves a command.
+
 ### Settings in the window
 
 The window shows some settings of `~/.ferry/config.toml` and changes them. It reads them with `ferry config get --json` when the window opens.
@@ -186,6 +209,7 @@ The window shows some settings of `~/.ferry/config.toml` and changes them. It re
   - MCP gateway: `mcp_gateway`.
   - Shared stdio servers: one checkbox for each carried stdio MCP server, for `mcp_gateway_shared`.
   - Agent memory limit: `agent_memory_max`. Type a value and click Apply. Clear removes the key.
+  - Watch agent commands: `command_queue`. On writes `watch`. Off removes the key.
   - Projects: `projects`. Add a path, or remove one.
 
 Each change runs one `ferry config set` or `ferry config unset` command with `--box <name> --json`. The app does not write `config.toml` itself. After the command, the app reads the settings again. When the command fails, the window shows its error next to the setting.

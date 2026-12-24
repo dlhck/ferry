@@ -108,7 +108,7 @@ struct BoxesWindow: View {
     }
 }
 
-/// The items of one box, with the full message, the fix command, and Copy, its MCP gateway, its ports, and its settings.
+/// The items of one box, with the full message, the fix command, and Copy, its MCP gateway, its ports, its command queue, and its settings.
 private struct BoxDetail: View {
     @ObservedObject var model: StatusModel
     let section: BoxSection
@@ -139,6 +139,9 @@ private struct BoxDetail: View {
                     ports(tunnel)
                 }
                 if let box = model.config?.boxes.first(where: { $0.name == section.name }) {
+                    if box.commandQueue != nil {
+                        CommandQueueView(box: box.name)
+                    }
                     settings(box)
                 }
             }
@@ -229,6 +232,13 @@ private struct BoxDetail: View {
                 Button("Clear") { change(configArguments(key: "agent_memory_max", values: nil, box: box.name), box) }
                     .disabled(box.agentMemoryMax == nil)
             }
+
+            Toggle("Watch agent commands", isOn: Binding(
+                get: { box.commandQueue != nil },
+                set: { change(configArguments(key: "command_queue", values: $0 ? ["watch"] : nil, box: box.name), box) }
+            ))
+            .toggleStyle(.switch)
+            Text("Shows what a command queue would do. It changes no command.").foregroundStyle(.secondary)
 
             Text("Projects").bold()
             ForEach(box.projects, id: \.self) { project in

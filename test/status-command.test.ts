@@ -1440,6 +1440,49 @@ describe("ferry status --brief", () => {
     );
   });
 
+  test("reads the counts of the command queue in the probe command, only for a box with command_queue", async () => {
+    const state = JSON.stringify({
+      mode: "watch",
+      memory: {},
+      commands: [
+        { state: "running", waitSeconds: 90 },
+        { state: "would-wait", waitSeconds: 40 },
+        { state: "would-wait", waitSeconds: 100 },
+      ],
+    });
+    const brief = async (commandQueue: "watch" | undefined, queueLine: string) => {
+      const stack = fakeStack();
+      const link = stack.dependencies.createLink!({} as never);
+      const probes: string[] = [];
+      const report = await runBriefStatusCommand({}, {
+        ...stack.dependencies,
+        now,
+        readConfig: () => ({ harness: [{ id: "custom" }], boxes: [{ name: "dev", host: { transport: "ssh" as const, destination: "user@box.example" }, ...(commandQueue ? { commandQueue } : {}) }] }),
+        createLink: () => ({
+          ...link,
+          async run(command: string) {
+            if (!command.startsWith("printf")) return link.run(command);
+            probes.push(command);
+            return { ok: true as const, address: "100.64.0.8", stdout: `/box/home\nmemory 16777216 8388608\n${queueLine}`, stderr: "" };
+          },
+        }),
+      });
+      return { box: report.boxes[0]!, probes };
+    };
+
+    const on = await brief("watch", `queue 1 ${state}\n`);
+    expect(on.probes).toHaveLength(1);
+    expect(on.probes[0]).toContain("ferry-command-queue.json");
+    expect(on.box.commandQueue).toEqual({ mode: "watch", running: 3, waiting: 2, longestWaitSeconds: 100 });
+    expect(on.box.resources?.memory).toEqual({ totalKiB: 16777216, availableKiB: 8388608 });
+
+    expect((await brief("watch", "")).box.commandQueue).toBeNull();
+
+    const off = await brief(undefined, "");
+    expect(off.probes[0]).not.toContain("ferry-command-queue.json");
+    expect("commandQueue" in off.box).toBe(false);
+  });
+
   test("prints one line for each box and each issue, with the fix command", async () => {
     const online = await runBriefStatusCommand({}, { ...fakeStack().dependencies, now });
     const offline = await runBriefStatusCommand({}, { ...fakeStack(false).dependencies, now });
