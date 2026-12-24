@@ -947,7 +947,7 @@ describe("ferry status with more than one box", () => {
   test("refuses an unknown box in the selection", async () => {
     const stack = twoBoxes();
 
-    expect(runStatusCommand({ selection: ["c"] }, stack.dependencies)).rejects.toThrow(
+    await expect(runStatusCommand({ selection: ["c"] }, stack.dependencies)).rejects.toThrow(
       "unknown box c. Known boxes: a, b.",
     );
   });
