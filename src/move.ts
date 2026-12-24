@@ -284,10 +284,11 @@ export async function runMove(input: MoveInput, overrides: Partial<MoveDependenc
   const destination = destinationBox && destinationLink ? boxSide(destinationLink, label(destinationBox)) : local;
   // The box part registers a project on a box. The operator part registers a project that comes back to this machine.
   const registered = destinationLink
-    ? enabled(destinationBox).map((integration) => ({
-        name: integration.name,
-        onProjectMoved: (sessions: readonly MovedSession[]) => integration.box.onProjectMoved(destinationLink, `~/${rel}`, sessions),
-      }))
+    ? enabled(destinationBox).flatMap(({ name, box }) =>
+        box.onProjectMoved
+          ? [{ name, onProjectMoved: (sessions: readonly MovedSession[]) => box.onProjectMoved!(destinationLink, `~/${rel}`, sessions) }]
+          : [],
+      )
     : operatorIntegrations(config, dependencies.integrations).flatMap(({ name, operator }) =>
         operator.onProjectMoved && operator.available()
           ? [{ name, onProjectMoved: (sessions: readonly MovedSession[]) => operator.onProjectMoved!(join(home, rel), sessions) }]

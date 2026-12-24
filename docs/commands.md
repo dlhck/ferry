@@ -359,7 +359,9 @@ Update the agent tools on the boxes and on this machine.
 On this machine, Ferry updates only the agent CLIs that are installed. It does
 not update Ferry itself. Each box gets the tool versions of its policy, the
 Ferry version of this machine, and Paseo when the integration is on. The Paseo
-update restarts the daemon, which stops the agents on the box.
+update restarts the daemon, which stops the agents on the box. With the
+Sherlock integration on, a box that has Sherlock gets the version of this
+machine.
 
 With [update] watch = true in ~/.ferry/config.toml, ferry watch runs this
 update once each day for the tools with the "latest" policy. The gh update
@@ -421,13 +423,20 @@ On a box with mcp_gateway = true, ferry auth --mcp <server> with no provider
 logs in the MCP gateway of the box, as does --mcp gateway/<server>. The
 gateway keeps the token on the box.
 
+ferry auth sherlock --connection <name> asks for each value that a Sherlock
+connection on the box reads from a variable, such as its password. Ferry
+writes the values to ~/.config/sherlock/.env on the box with mode 0600, and
+never stores or prints them. It needs a terminal and no --json.
+
 Without a provider, Ferry lists the tools and their login: startable,
 manual SSH flow, or off.
 
 Options:
-  --mcp <server>  start the MCP server login of the provider CLI on the box,
-                  such as linear or codex/linear
-  -h, --help      display help for command
+  --mcp <server>       start the MCP server login of the provider CLI on the
+                       box, such as linear or codex/linear
+  --connection <name>  ask for the values of a connection of an integration,
+                       such as sherlock
+  -h, --help           display help for command
 
 With --json: { providers: [{ id, login }] } without a provider, where login is "startable", "manual", or "off", else the login result { kind, provider, ... }. A "login" event line with the URL comes before the envelope. A login that needs the code from the browser reads it as one line on stdin.
 ```
@@ -1111,8 +1120,19 @@ override it. Sync applies it with paseo daemon reload, without a restart.
 An integration without a box part runs only on this machine. For it, Ferry
 changes only the config and adds its commands when it can run here.
 
-sherlock: needs the sherlock executable on this machine. Ferry adds ferry
-sherlock add, and ferry status checks each connection that it added.
+sherlock: needs the sherlock executable on this machine. Ferry installs the
+same version of Sherlock in ~/.local/bin on the box, for x64 and arm64. Ferry
+also adds ferry sherlock add, and ferry status checks each connection that it
+added.
+
+Agents on the box can then query a database URL of a project there, without a
+connection from this machine. To carry connections of this machine too, name
+them in [integrations] of ~/.ferry/config.toml, for example
+sherlock_box_connections = ["staging"]. A [box.<name>.integrations] table can
+override it. Enable writes these connections to the Sherlock config of the box
+without credentials. Run enable again to apply a change, then give each value
+with ferry auth sherlock --connection <name>. Ferry refuses a connection with a
+plaintext password, a secret in its URL, or a secret in its tunnel command.
 
 Arguments:
   name        integration name, such as paseo
@@ -1132,8 +1152,9 @@ Usage: ferry integrations disable [options] <name>
 
 Stop and remove an integration on the box, then turn it off in the config.
 
-Ferry never removes ~/.paseo on the box. An integration without a box part
-changes only the config.
+Ferry never removes ~/.paseo on the box. For sherlock, it removes the
+connections that it carried, and keeps ~/.config/sherlock/.env with the values.
+An integration without a box part changes only the config.
 
 Arguments:
   name        integration name, such as paseo

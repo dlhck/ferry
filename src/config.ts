@@ -151,6 +151,8 @@ export type IntegrationsConfig = {
   readonly paseo_relay?: boolean;
   readonly paseo_auto_archive?: boolean;
   readonly sherlock?: boolean;
+  /** The names of the local Sherlock connections that `integrations enable sherlock` carries to the box. */
+  readonly sherlock_box_connections?: readonly string[];
 };
 
 /**
@@ -281,7 +283,7 @@ const SECTION_KEYS: Record<string, readonly string[]> = {
   "[[harness]]": Object.keys(HARNESS_KEYS),
   "[update]": ["watch"],
   "[status]": Object.keys(STATUS_KEYS),
-  "[integrations]": ["paseo", "paseo_relay", "paseo_auto_archive", "sherlock"],
+  "[integrations]": ["paseo", "paseo_relay", "paseo_auto_archive", "sherlock", "sherlock_box_connections"],
   "[tools]": BUILTIN_TOOLS.map((tool) => tool.id),
   "[provider.hetzner]": Object.keys(HETZNER_KEYS),
   "[notifications]": ["agents"],
@@ -481,13 +483,16 @@ export function readConfig(home = homedir()): PartialOperatorConfig | null {
       config.status = { ...config.status, [STATUS_KEYS[key as keyof typeof STATUS_KEYS]]: value };
       continue;
     }
-    if (section === "[update]" || section === "[integrations]" || section === "[notifications]") {
+    if (section === "[integrations]") {
+      config.integrations = { ...config.integrations, [key]: integrationValue(key, encoded, section, path) };
+      continue;
+    }
+    if (section === "[update]" || section === "[notifications]") {
       if (encoded !== "true" && encoded !== "false") {
         throw new ConfigError(`invalid boolean for ${key} in ${section} of ${path}`);
       }
       if (section === "[update]") config.update = { watch: encoded === "true" };
-      else if (section === "[notifications]") config.notifications = { agents: encoded === "true" };
-      else config.integrations = { ...config.integrations, [key]: encoded === "true" };
+      else config.notifications = { agents: encoded === "true" };
       continue;
     }
 
@@ -608,7 +613,7 @@ type ParsedBox = {
   messaging?: boolean;
   relay?: boolean;
   providerId?: string;
-  integrations?: Record<string, boolean>;
+  integrations?: IntegrationsConfig;
   tools?: Record<string, ToolPolicy>;
 };
 
@@ -676,8 +681,7 @@ function readBoxKey(entry: ParsedBox, part: BoxPart, key: string, encoded: strin
     throw new ConfigError(`unknown key ${key} in ${section} of ${path}`);
   }
   if (part === "integrations") {
-    if (encoded !== "true" && encoded !== "false") throw new ConfigError(`invalid boolean for ${key} in ${section} of ${path}`);
-    entry.integrations = { ...entry.integrations, [key]: encoded === "true" };
+    entry.integrations = { ...entry.integrations, [key]: integrationValue(key, encoded, section, path) };
     return;
   }
   const value = parseString(encoded, path);
@@ -687,6 +691,19 @@ function readBoxKey(entry: ParsedBox, part: BoxPart, key: string, encoded: strin
   } else if (key === "ssh_user") entry.host.sshUser = value;
   else if (key === "tailscale") entry.host.tailscale = value;
   else entry.host.destination = value;
+}
+
+/** The value of one key of `[integrations]` or `[box.<name>.integrations]`. */
+function integrationValue(key: string, encoded: string, section: string, path: string): boolean | string[] {
+  if (key === "sherlock_box_connections") {
+    const list = parseJson(encoded);
+    if (!Array.isArray(list) || !list.every((name) => typeof name === "string" && /^[A-Za-z0-9_.-]+$/.test(name) && !(name in {}))) {
+      throw new ConfigError(`invalid ${key} in ${section} of ${path}. Use a list of Sherlock connection names, such as ["staging"].`);
+    }
+    return [...new Set(list as string[])];
+  }
+  if (encoded !== "true" && encoded !== "false") throw new ConfigError(`invalid boolean for ${key} in ${section} of ${path}`);
+  return encoded === "true";
 }
 
 /** A path below the home: not empty, not absolute, no `~`, no `..`, and no control character. */
@@ -811,7 +828,7 @@ function hetznerLines(config: HetznerConfig | undefined): string[] {
 }
 
 function integrationLines(config: IntegrationsConfig | undefined, table: string): string[] {
-  const lines = Object.entries(config ?? {}).flatMap(([key, value]) => value === undefined ? [] : [`${key} = ${value}`]);
+  const lines = Object.entries(config ?? {}).flatMap(([key, value]) => value === undefined ? [] : [`${key} = ${JSON.stringify(value)}`]);
   return lines.length === 0 ? [] : [`[${table}]`, ...lines, ""];
 }
 

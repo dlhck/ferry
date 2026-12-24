@@ -1,9 +1,10 @@
 /**
- * The Sherlock integration. Sherlock is a read-only database query CLI on the
- * operator machine. `ferry sherlock add` adds a Sherlock connection whose
- * tunnel command is `ferry tunnel`, so Sherlock reaches a database through a
- * box. Ferry uses only the Sherlock CLI and never reads or writes the
- * Sherlock config file. Ferry never stores a password.
+ * The Sherlock integration. Sherlock is a read-only database query CLI.
+ * `ferry sherlock add` adds a Sherlock connection on this machine whose tunnel
+ * command is `ferry tunnel`, so Sherlock reaches a database through a box. For
+ * this, Ferry uses only the Sherlock CLI. The box part, in `sherlock-box.ts`,
+ * installs Sherlock on the box. Ferry never writes the Sherlock config file of
+ * this machine and never stores a password there.
  */
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -17,9 +18,12 @@ import { readConfig, resolveLinkOptions, type PartialOperatorConfig } from "../c
 import { FerryError } from "../errors.ts";
 import { Link, type LinkOptions } from "../link.ts";
 import { parsePortSpecs } from "../tunnel.ts";
-import type { IntegrationCommandContext, IntegrationHealth, OperatorIntegration } from "./types.ts";
+import { createSherlockBoxPart } from "./sherlock-box.ts";
+import type { BoxIntegration, IntegrationCommandContext, IntegrationHealth, OperatorIntegration } from "./types.ts";
 
 export const SHERLOCK_INSTALL = "curl -fsSL https://raw.githubusercontent.com/michaelbromley/sherlock/main/install.sh | bash";
+
+const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 /** A connection that `ferry sherlock add` added. It has no password. */
 export type SherlockRecord = { readonly name: string; readonly box: string; readonly target: string };
@@ -38,6 +42,8 @@ export type SherlockDependencies = {
   readonly readConfig: () => PartialOperatorConfig | null;
   readonly createLink: (options: LinkOptions) => Pick<Link, "reach">;
   readonly home: () => string;
+  /** The Sherlock user config of this machine. */
+  readonly configFile: () => string;
   /** Asks for the password without echo. Null when the operator cancels. */
   readonly askPassword: (message: string) => Promise<string | null>;
   readonly interactive: () => boolean;
@@ -57,12 +63,22 @@ export type SherlockAddInput = {
   readonly force?: boolean;
 };
 
-export function createSherlock(dependencies: Partial<SherlockDependencies> = {}): OperatorIntegration {
+export function createSherlock(dependencies: Partial<SherlockDependencies> = {}): BoxIntegration & OperatorIntegration {
   const resolved = { ...defaultDependencies, ...dependencies };
   return {
     id: "sherlock",
     name: "Sherlock",
-    description: "Sherlock database connections that tunnel through a box",
+    description: "Sherlock database connections that tunnel through a box, and Sherlock on the box",
+    box: createSherlockBoxPart({
+      ...resolved,
+      localVersion: async () => {
+        if (resolved.which("sherlock") === null) return null;
+        const { exitCode, stdout } = await resolved.runSherlock(["--version"], "none");
+        return exitCode === 0 && VERSION.test(stdout.trim()) ? stdout.trim() : null;
+      },
+      ferryTunnels: () =>
+        readSherlockFile(resolved.home()).connections.map((entry) => ({ ...entry, command: tunnelCommand(entry.box, entry.target) })),
+    }),
     operator: {
       available: () => resolved.which("sherlock") !== null,
       install: SHERLOCK_INSTALL,
@@ -260,10 +276,13 @@ function option(flag: string, value: string | undefined): string[] {
 }
 
 /** The names in the output of `sherlock connection list`, or null when the output is not valid. */
+/** Sherlock 1.x prints `{ connections: [name] }`. Sherlock 2.0 prints `{ data: { connections: [{ name }] } }`. */
 function connectionNames(stdout: string): string[] | null {
   try {
-    const value = JSON.parse(stdout) as { connections?: unknown };
-    return Array.isArray(value.connections) ? value.connections.filter((name) => typeof name === "string") : null;
+    const value = JSON.parse(stdout) as { connections?: unknown; data?: { connections?: unknown } };
+    const connections = value.data?.connections ?? value.connections;
+    if (!Array.isArray(connections)) return null;
+    return connections.map((entry) => (typeof entry === "string" ? entry : entry?.name)).filter((name) => typeof name === "string");
   } catch {
     return null;
   }
@@ -316,6 +335,7 @@ const defaultDependencies: SherlockDependencies = {
   readConfig,
   createLink: (options) => new Link(options),
   home: homedir,
+  configFile: () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "sherlock", "config.json"),
   askPassword: async (message) => {
     const value = await prompts.password({ message });
     return prompts.isCancel(value) ? null : (value ?? "");
