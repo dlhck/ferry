@@ -44,7 +44,7 @@ jobs:
       - name: Compile executables
         run: |
           for target in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
-            bun build --compile --target="bun-$target" src/cli.ts --outfile "dist/ferry-$target"
+            bun build --compile --bytecode --format=esm --target="bun-$target" src/cli.ts --outfile "dist/ferry-$target"
           done
 
       - name: Stage packages
@@ -94,7 +94,7 @@ jobs:
 
       - name: Compile executable
         run: >-
-          bun build --compile --target=${{ matrix.target }}
+          bun build --compile --bytecode --format=esm --target=${{ matrix.target }}
           --define "FERRY_VERSION=\"$VERSION\"" src/cli.ts
           --outfile dist/${{ matrix.asset }}
 

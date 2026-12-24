@@ -30,7 +30,7 @@
     "ferry": "./src/cli.ts"
   },
   "scripts": {
-    "build": "bun build --compile src/cli.ts --outfile dist/ferry",
+    "build": "bun build --compile --bytecode --format=esm src/cli.ts --outfile dist/ferry",
     "test": "bun test",
     "test:e2e-runtimes": "bun --config=test/e2e-runtimes/bunfig.toml test ./test/e2e-runtimes --timeout 900000",
     "typecheck": "tsc --noEmit",

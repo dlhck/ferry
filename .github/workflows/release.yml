@@ -102,7 +102,7 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: >-
-          bun build --compile --target=${{ matrix.target }}
+          bun build --compile --bytecode --format=esm --target=${{ matrix.target }}
           --define "FERRY_VERSION=\"$VERSION\"" src/cli.ts
           --outfile dist/${{ matrix.asset }}
 
