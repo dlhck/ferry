@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { redactTokens, redactUrlCredentials } from "../manifest.ts";
 import { replaceControlCharacters } from "../progress.ts";
 import { SOCKET_FILE } from "./hooks.ts";
-import { commandLabel } from "./label.ts";
+import { commandLabel, identifies } from "./label.ts";
 import { classify, EMPTY_STATE, step, type QueueState, type Sample, type SampledCommand, type TrackedCommand, type Usual } from "./scheduler.ts";
 import { QUEUE_DIR, STATE_FILE, type QueueCommand, type QueueHistory, type QueueLive, type QueueMode } from "./service.ts";
 
@@ -63,8 +63,9 @@ export class QueueStore {
       );
   }
 
-  /** The highest memory peak and the medians of the last runs in this project. */
+  /** The highest memory peak and the medians of the last runs in this project. Different commands can share a name such as `python3`, so such a name has none. */
   usual(command: Pick<SampledCommand, "label" | "project">): Usual | null {
+    if (!identifies(command.label)) return null;
     const rows = this.#db
       .query<{ duration_ms: number; cpu_ms: number; peak_kib: number }, [string, string | null, number]>(
         "SELECT duration_ms, cpu_ms, peak_kib FROM runs WHERE label = ? AND project IS ? ORDER BY started_at DESC LIMIT ?",

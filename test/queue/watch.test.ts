@@ -149,6 +149,11 @@ describe("runQueueWatch", () => {
     store.record({ ...tracked, project: "/other", peakKiB: 99 }, 2000);
 
     expect(store.usual(command("x"))).toEqual({ runs: 2, peakKiB: 9, cores: 1, seconds: 2 });
+    // A large run with a name that different commands share says nothing about a small one.
+    for (const label of ["python3", "other"]) {
+      store.record({ ...tracked, label }, 2000);
+      expect(store.usual(command("x", { label }))).toBeNull();
+    }
     expect(store.usual(command("x", { label: "ls" }))).toBeNull();
     store.prune(30 * 24 * 60 * 60_000 + 5000);
     expect(store.usual(command("x"))?.runs).toBe(1);

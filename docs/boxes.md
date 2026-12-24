@@ -91,6 +91,7 @@ The sync starts the user service `ferry-command-queue.service` on the box, which
 The rules of the queue:
 
 - Only a heavy command can wait. After three runs in a project, a command is heavy when its highest memory peak is 2 GiB or more, or when it usually uses two CPUs or more. Before that, the name decides: test runners, builds, type checks, and browsers are heavy. A dev server or a watcher is never heavy.
+- The history uses the short name of the command. For a line with more than one command, the first heavy name counts. Without a heavy name, the line has the names of its parts, such as `git status + run-lane.sh`. A name that different commands share, such as `python3` without a script file, has no history, so such a command never waits.
 - A heavy command waits when the CPUs of the running heavy commands and its own are more than the box has, or when its usual memory peak does not leave 10% of the memory free. When no other heavy command runs, it starts, because a wait would free nothing.
 - Agents take turns, and a short command can start before a long one. A command starts after 5 minutes at the latest.
 - A command of an agent that runs in a command of another agent never waits, because the two could block each other.
