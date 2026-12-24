@@ -97,6 +97,14 @@ describe("ferry config set and unset", () => {
     expect(file(dir)).not.toContain("projects");
   });
 
+  test("command_queue takes watch, and unset removes it", async () => {
+    const dir = home(BOXES);
+    await ferry(dir, ["config", "set", "command_queue", "watch", "--box", "dev"]);
+    expect(readConfig(dir)?.boxes?.[0]?.commandQueue).toBe("watch");
+    await ferry(dir, ["config", "unset", "command_queue", "--box", "dev"]);
+    expect(file(dir)).not.toContain("command_queue");
+  });
+
   test("agent_memory_max takes one size of the config rule", async () => {
     const dir = home(BOXES);
     await ferry(dir, ["config", "set", "agent_memory_max", "6G", "--box", "dev"]);
@@ -142,6 +150,7 @@ describe("ferry config set and unset", () => {
     ["mcp_gateway", ["true", "false"]],
     ["mcp_gateway_shared", [""]],
     ["agent_memory_max", ["100M"]],
+    ["command_queue", ["on"]],
     ["agent_memory_max", ["6"]],
     ["agent_memory_max", ["6G", "8G"]],
     ["projects", ["/abs"]],
@@ -230,8 +239,8 @@ describe("ferry config get", () => {
         schemaVersion: 1,
         notifications: { agents: false },
         boxes: [
-          { name: "dev", mcpGateway: true, mcpGatewayShared: ["context7"], agentMemoryMax: "6G", projects: ["code/app"], stdioServers: ["context7", "github"] },
-          { name: "b2", mcpGateway: false, mcpGatewayShared: [], agentMemoryMax: null, projects: [], stdioServers: ["context7", "github"] },
+          { name: "dev", mcpGateway: true, mcpGatewayShared: ["context7"], agentMemoryMax: "6G", commandQueue: null, projects: ["code/app"], stdioServers: ["context7", "github"] },
+          { name: "b2", mcpGateway: false, mcpGatewayShared: [], agentMemoryMax: null, commandQueue: null, projects: [], stdioServers: ["context7", "github"] },
         ],
       },
       warnings: [],

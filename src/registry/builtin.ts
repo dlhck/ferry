@@ -176,6 +176,7 @@ export const BUILTIN_HARNESSES: readonly HarnessDescriptor[] = [
     mcp: { file: ".claude.json", format: "json", key: "mcpServers" },
     sessions: { layout: "project-directory", root: ".claude/projects", memory: "memory" },
     processNames: ["claude"],
+    shellCommands: { text: "\\seval ([\\s\\S]*?)(?: < /dev/null)? && pwd -P >\\|" },
     // One API message can be on several lines, and a resumed session copies lines into a new file.
     usage: {
       root: ".claude/projects",
@@ -218,6 +219,7 @@ export const BUILTIN_HARNESSES: readonly HarnessDescriptor[] = [
     mcp: { file: ".codex/config.toml", format: "toml", key: "mcp_servers" },
     sessions: { layout: "first-line-cwd", root: ".codex/sessions", files: "rollout-*.jsonl" },
     processNames: ["codex"],
+    shellCommands: { env: "CODEX_TOOL_CALL_ID" },
     // Codex can write a token event two times. The session total grows with each new event.
     usage: {
       root: ".codex/sessions",

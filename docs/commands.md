@@ -43,6 +43,7 @@ The `ferry sherlock` commands exist only when the Sherlock integration is on and
     - [`ferry sherlock add`](#ferry-sherlock-add)
   - [`ferry tools`](#ferry-tools)
   - [`ferry ps`](#ferry-ps)
+  - [`ferry queue`](#ferry-queue)
   - [`ferry usage`](#ferry-usage)
   - [`ferry watch`](#ferry-watch)
     - [`ferry watch install`](#ferry-watch-install)
@@ -169,6 +170,8 @@ Commands:
                                        versions on this machine
   ps                                   List the agent processes on each box,
                                        with their memory and CPU
+  queue [options]                      Show which agent commands the command
+                                       queue would hold on each box
   usage [options]                      Show the tokens of the agents on each
                                        box, for each harness and project
   watch                                Watch the portable set and sync accepted
@@ -1308,10 +1311,39 @@ or a URL credential in a project path. An offline box gets one line with the
 reason, and Ferry continues with the other boxes. Ferry changes nothing on
 the box.
 
+A box with command_queue = "watch" also shows the shell commands of the
+agents, and what the command queue would do with each one. A command shows
+only its short name, such as bun test. Run ferry queue --help.
+
 Options:
   -h, --help  display help for command
 
-With --json: { boxes: [{ name, online, error, agents: [{ harness, pid, project, startedAt, memoryKiB, cpuPercent, children }] }] }.
+With --json: { boxes: [{ name, online, error, agents: [{ harness, pid, project, startedAt, memoryKiB, cpuPercent, children }], queue }] }. queue is only there for a box with command_queue. It is null when the service does not run, else { schemaVersion: 1, mode, updatedAt, cpus, cpuPressure, memory: { totalKiB, availableKiB }, overloaded, commands: [{ harness, agentPid, project, label, startedAt, memoryKiB, cores, heavy, state, reason, waitSeconds }] }. state is running, would-wait, would-slow, or would-pause. reason is cpu, memory, or null.
+```
+
+## ferry queue
+
+```text
+Usage: ferry queue [options]
+
+Show which agent commands the command queue would hold on each box.
+
+With command_queue = "watch" in [box.<name>], a service on the box records
+the shell commands of Claude Code and Codex: the duration, the CPU time, and
+the memory peak. It also records which commands a queue would hold, slow
+down, or pause. It changes no process, and each command runs as usual.
+
+HELD is the number of runs that the queue would hold, and WAIT is the sum of
+their wait times. TIME is the median duration, PEAK the highest memory, and
+CPUS the median number of CPUs in use. A command shows only its short name,
+such as bun test, never its arguments. The box keeps the history for 30
+days. ferry ps shows the commands that run now.
+
+Options:
+  --days <days>  the number of days, from 1 to 30 (default: "7")
+  -h, --help     display help for command
+
+With --json: { days, boxes: [{ name, online, error, history }] }. history is null when error has the reason, else { since, runs, heavy, held: { runs, medianSeconds, longestSeconds }, slowed, paused, commands: [{ label, project, runs, held, waitSeconds, medianSeconds, peakKiB, cores }] }.
 ```
 
 ## ferry usage
@@ -1997,6 +2029,7 @@ The keys:
   mcp_gateway           true or false. false removes the key.
   mcp_gateway_shared    zero or more stdio MCP server names.
   agent_memory_max      one systemd memory size, such as 6G, 512M, or 50%.
+  command_queue         watch. unset turns the queue off.
   projects              zero or more paths relative to the box home.
 
 A box key changes the [box.<name>] table of --box, else of default_box, else
@@ -2022,7 +2055,7 @@ box can share
 Options:
   -h, --help  display help for command
 
-With --json: { schemaVersion: 1, notifications: { agents }, boxes: [{ name, mcpGateway, mcpGatewayShared, agentMemoryMax, projects, stdioServers }], warnings }. stdioServers is [] when Ferry cannot read the MCP servers of this machine. Then result.warnings has the reason. Without a warning, result has no warnings key.
+With --json: { schemaVersion: 1, notifications: { agents }, boxes: [{ name, mcpGateway, mcpGatewayShared, agentMemoryMax, commandQueue, projects, stdioServers }], warnings }. stdioServers is [] when Ferry cannot read the MCP servers of this machine. Then result.warnings has the reason. Without a warning, result has no warnings key.
 ```
 
 ### ferry config uncarried
@@ -2064,7 +2097,7 @@ Set a key in the config
 
 Arguments:
   key         notifications.agents, mcp_gateway, mcp_gateway_shared,
-              agent_memory_max, or projects
+              agent_memory_max, command_queue, or projects
   values      the value, or the list items as separate arguments
 
 Options:
@@ -2082,7 +2115,7 @@ Remove a key from the config
 
 Arguments:
   key         notifications.agents, mcp_gateway, mcp_gateway_shared,
-              agent_memory_max, or projects
+              agent_memory_max, command_queue, or projects
 
 Options:
   -h, --help  display help for command

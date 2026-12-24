@@ -74,6 +74,13 @@ export type HarnessDescriptor = {
    * descriptor sets this.
    */
   readonly processNames?: readonly string[];
+  /**
+   * How the command queue knows a shell command among the child processes of
+   * the agent. `text`: the child is `<shell> -c <text>`, and group 1 of this
+   * regular expression is the command. `env`: the harness sets this variable
+   * to a new value for each command. Only a builtin descriptor sets this.
+   */
+  readonly shellCommands?: { readonly text: string } | { readonly env: string };
   /** Where the harness records token counts. `ferry usage` shows a harness without it as not available. Only a builtin descriptor sets this. */
   readonly usage?: UsageRecords;
 };
