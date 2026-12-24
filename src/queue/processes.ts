@@ -8,7 +8,7 @@ import { readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { cpus } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { HarnessDescriptor } from "../registry/types.ts";
-import { commandLabel } from "./label.ts";
+import { commandHash, commandLabel } from "./label.ts";
 import type { Sample, SampledCommand } from "./scheduler.ts";
 
 /** The clock ticks of /proc/<pid>/stat. Linux always reports 100 in one second to a program. */
@@ -24,7 +24,7 @@ type Process = {
   readonly cpuMs: number;
 };
 type Identity = { readonly own: boolean; readonly args: readonly string[]; readonly harness: HarnessDescriptor | null };
-type Known = { readonly label: string; readonly project: string | null } | null;
+type Known = { readonly label: string; readonly hash: string; readonly project: string | null } | null;
 
 /** Reads samples. It keeps what it knows of each process, so that a sample reads each command line one time. */
 export class ProcessReader {
@@ -151,7 +151,7 @@ export class ProcessReader {
     const known = this.#commands.get(key(child));
     if (known !== undefined) return known;
     const text = this.#commandText(child, agent, rule);
-    const command = text === null ? null : { label: commandLabel(text), project: this.#cwd(child.pid) };
+    const command = text === null ? null : { label: commandLabel(text), hash: commandHash(text), project: this.#cwd(child.pid) };
     this.#commands.set(key(child), command);
     return command;
   }
@@ -169,7 +169,11 @@ export class ProcessReader {
     // A sandbox program has the command after `--`.
     const start = args.indexOf("--") + 1;
     const command = args.slice(start);
-    return /^-l?c$/.test(command[1] ?? "") && command.length === 3 ? command[2]! : command.map((arg) => `'${arg.replaceAll("'", "")}'`).join(" ");
+    if (/^-l?c$/.test(command[1] ?? "") && command.length === 3) {
+      const inner = rule.script === undefined ? undefined : new RegExp(rule.script).exec(command[2]!)?.[1];
+      return inner === undefined ? command[2]! : unquote(inner);
+    }
+    return command.map((arg) => `'${arg.replaceAll("'", "")}'`).join(" ");
   }
 
   #cwd(pid: number): string | null {

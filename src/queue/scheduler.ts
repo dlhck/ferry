@@ -18,6 +18,8 @@ export type SampledCommand = {
   readonly agentPid: number;
   readonly project: string | null;
   readonly label: string;
+  /** `commandHash` of the full text. It stays in the memory of the service. */
+  readonly hash: string;
   readonly startedAt: number;
   readonly cpuMs: number;
   readonly memoryKiB: number;
@@ -67,7 +69,7 @@ export const EMPTY_STATE: QueueState = { commands: [], overloadedSince: null };
 /** A command starts after this time, also on a full box. It is below the shortest background limit of the harnesses. */
 export const MAX_WAIT_MS = 5 * 60_000;
 /** The history decides after this number of runs. Before that, the label decides. */
-const KNOWN_RUNS = 3;
+export const KNOWN_RUNS = 3;
 const HEAVY_PEAK_KIB = 2 * 1024 * 1024;
 const HEAVY_CORES = 2;
 /** The part of the memory that stays free. */

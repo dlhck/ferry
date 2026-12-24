@@ -6,6 +6,7 @@
  * more than one program and no heavy one has the names of its parts.
  */
 
+import { createHash } from "node:crypto";
 import { redactTokens } from "../manifest.ts";
 import { heavyLabel, longRunningLabel } from "./scheduler.ts";
 
@@ -36,6 +37,11 @@ const WORD = /^[A-Za-z][\w:.-]{0,39}$/;
 
 export function commandLabel(text: string): string {
   return label(text, new Map());
+}
+
+/** Says if two commands are the same. The hook and the process list can have different quotes and spaces for one command, so those do not count. */
+export function commandHash(text: string): string {
+  return createHash("sha256").update(text.replace(/['"\\\s]+/g, " ").trim()).digest("hex");
 }
 
 /** Whether runs with this name are runs of the same command. If not, their history says nothing about the next run. */

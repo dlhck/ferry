@@ -4,7 +4,7 @@ import { classify, EMPTY_STATE, MAX_WAIT_MS, step, type QueueState, type Sample,
 const GIB = 1024 * 1024;
 
 function command(id: string, over: Partial<SampledCommand> = {}): SampledCommand {
-  return { id, harness: "claude", agentPid: 1, project: "/home/user/app", label: "bun test", startedAt: 0, cpuMs: 0, memoryKiB: 0, ...over };
+  return { id, harness: "claude", agentPid: 1, project: "/home/user/app", label: "bun test", hash: "h", startedAt: 0, cpuMs: 0, memoryKiB: 0, ...over };
 }
 function sample(now: number, commands: SampledCommand[], over: Partial<Sample> = {}): Sample {
   return { now, cpus: 8, totalKiB: 40 * GIB, availableKiB: 30 * GIB, cpuPressure: 0, commands, ...over };
