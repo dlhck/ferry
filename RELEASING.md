@@ -5,7 +5,7 @@ A tag push starts the release. The owner creates a draft GitHub release with the
 After the tag push, `.github/workflows/release.yml` does these steps in this order:
 
 1. It reads the version from the tag. It refuses a tag that is not `vX.Y.Z` or `vX.Y.Z-<pre-release>`. It stops when there is no release for the tag.
-2. It compiles `ferry-darwin-arm64`, `ferry-darwin-x64`, `ferry-linux-arm64` and `ferry-linux-x64` with `bun build --compile`. The build sets the version from the tag with `--define`, so `ferry --version` prints it. The two darwin binaries compile on macOS runners, `macos-latest` for arm64 and `macos-15-intel` for x64. Each gets an ad-hoc signature with `codesign --force --sign -`, and then passes `codesign -v`, `ferry --help`, and `ferry --version`. macOS kills an arm64 executable that has no valid signature, and a darwin binary compiled on Linux does not have a valid signature.
+2. It compiles `ferry-darwin-arm64`, `ferry-darwin-x64`, `ferry-linux-arm64` and `ferry-linux-x64` with `bun build --compile --bytecode --format=esm`. The bytecode makes the start of Ferry faster, because Bun does not parse the source at each start. `--format=esm` is necessary because `src/cli.ts` has a top-level `await`. The build sets the version from the tag with `--define`, so `ferry --version` prints it. The two darwin binaries compile on macOS runners, `macos-latest` for arm64 and `macos-15-intel` for x64. Each gets an ad-hoc signature with `codesign --force --sign -`, and then passes `codesign -v`, `ferry --help`, and `ferry --version`. macOS kills an arm64 executable that has no valid signature, and a darwin binary compiled on Linux does not have a valid signature.
 3. It builds `ferry-menubar-macos.zip` on `macos-latest` with `macos/build.sh`: the menu bar app as a universal binary, with the version of the tag and an ad-hoc signature.
 4. It writes `SHA256SUMS` for the four binaries and the zip, and attaches all of them to the draft release. `install.sh` and `ferry menubar install` verify their downloads against `SHA256SUMS`.
 5. It publishes the npm packages with provenance through trusted publishing (OIDC). There is no npm token. It publishes the four platform packages first. npm shows a new version some time after the publish, and not in the publish order. So the workflow waits until npm shows the four platform packages, at most 15 minutes for each, and then publishes `@dlhck/ferry`.
@@ -30,7 +30,7 @@ To check the packages on your machine:
 
 ```sh
 for target in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
-  bun build --compile --target="bun-$target" src/cli.ts --outfile "dist/ferry-$target"
+  bun build --compile --bytecode --format=esm --target="bun-$target" src/cli.ts --outfile "dist/ferry-$target"
 done
 node npm/stage.mjs 0.0.0-local dist out
 npm pack ./out/ferry-darwin-arm64 ./out/ferry --pack-destination packs
@@ -65,7 +65,7 @@ Do these steps on a Mac, from the tag of the release, for each package that is n
    ```sh
    VERSION=1.2.0
    for target in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
-     bun build --compile --target="bun-$target" --define "FERRY_VERSION=\"$VERSION\"" src/cli.ts --outfile "dist/ferry-$target"
+     bun build --compile --bytecode --format=esm --target="bun-$target" --define "FERRY_VERSION=\"$VERSION\"" src/cli.ts --outfile "dist/ferry-$target"
    done
    for target in darwin-arm64 darwin-x64; do
      codesign --force --sign - "dist/ferry-$target"

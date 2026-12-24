@@ -226,7 +226,7 @@ describe("parallel groups", () => {
 
 describe("lineProgress and Ctrl-C", () => {
   /** Start a live step in a child process, send SIGINT, and return its stderr and exit state. */
-  async function interrupt(extra: string): Promise<{ stderr: string; exitCode: number | null; signalCode: string | null }> {
+  async function interrupt(extra: string): Promise<{ stderr: string; exitCode: number | null; signalCode: NodeJS.Signals | number | null }> {
     const script = [
       'import { lineProgress } from "./src/progress.ts";',
       "const progress = lineProgress({ write: (text) => process.stderr.write(text), columns: 80, color: false, now: () => 0 });",
