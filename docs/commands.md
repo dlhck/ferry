@@ -82,6 +82,7 @@ The `ferry sherlock` commands exist only when the Sherlock integration is on and
     - [`ferry messaging relay-url`](#ferry-messaging-relay-url)
   - [`ferry config`](#ferry-config)
     - [`ferry config get`](#ferry-config-get)
+    - [`ferry config uncarried`](#ferry-config-uncarried)
     - [`ferry config set`](#ferry-config-set)
     - [`ferry config unset`](#ferry-config-unset)
   - [`ferry box`](#ferry-box)
@@ -1963,6 +1964,8 @@ Options:
 Commands:
   get                    Print the keys of each box, and the stdio MCP servers
                          of this machine that each box can share
+  uncarried              List the settings keys of this machine that Ferry does
+                         not sync
   set <key> [values...]  Set a key in the config
   unset <key>            Remove a key from the config
   help [command]         display help for command
@@ -1999,6 +2002,36 @@ Options:
   -h, --help  display help for command
 
 With --json: { schemaVersion: 1, notifications: { agents }, boxes: [{ name, mcpGateway, mcpGatewayShared, agentMemoryMax, projects, stdioServers }], warnings }. stdioServers is [] when Ferry cannot read the MCP servers of this machine. Then result.warnings has the reason. Without a warning, result has no warnings key.
+```
+
+### ferry config uncarried
+
+```text
+Usage: ferry config uncarried [options]
+
+List the settings keys of this machine that Ferry does not sync
+
+Options:
+  -h, --help  display help for command
+
+Ferry prints only the key names, never a value.
+
+Add keys, files, and directories in ~/.ferry/config.toml. Put each list on one
+line. A path is a name directly inside ~/.claude or ~/.codex:
+
+  [settings.claude]
+  keys = ["outputStyle", "statusLine"]
+  paths = ["output-styles", "rules", "keybindings.json"]
+
+  [settings.codex]
+  keys = ["personality"]
+  paths = ["prompts", "rules"]
+
+The deny rules apply to each added key and file. Ferry refuses a key that is
+known to hold a secret, such as env, and skips an added key that refers to a
+home path that the box does not get.
+
+With --json: { harnesses: [{ harness, file, addable, refused, hidden }] }. hidden is the number of keys whose name Ferry does not print.
 ```
 
 ### ferry config set

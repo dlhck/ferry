@@ -35,6 +35,10 @@ Scripts, such as hook scripts, pass and keep their executable bit. A match stops
 
 Do not rename, move, split, or encode a file to get past a deny rule. Remove the secret from the file, or remove the file from the carried set.
 
+## Added settings and paths
+
+The keys and paths of a [`[settings.claude]` or `[settings.codex]` table](what-ferry-carries.md#add-keys-files-and-directories) get the same deny rules. An added key also gets the rules for secret keys, request headers, and URL credentials, because Ferry does not know its content. A match stops the sync. The error names the key, never the value.
+
 ## Per-box instruction files
 
 A per-box instruction file, `~/.ferry/boxes/<name>/AGENTS.md`, gets the same deny rules as `~/AGENTS.md`, and the private key rule. It never goes into the snapshot. Ferry sends it to its box on the standard input of an SSH command, so the text is not in a command line. A match stops the sync of that box only.
