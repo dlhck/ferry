@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { commandLabel, identifies } from "../../src/queue/label.ts";
+import { commandHash, commandLabel, identifies } from "../../src/queue/label.ts";
 import { heavyLabel } from "../../src/queue/scheduler.ts";
 
 describe("commandLabel", () => {
@@ -48,6 +48,11 @@ describe("commandLabel", () => {
     }
     const token = `ghp_${"a".repeat(36)}`;
     expect(commandLabel(`npx ${token}`)).not.toContain(token);
+  });
+
+  test("the hash ignores the quotes and spaces, and not the arguments", () => {
+    expect(commandHash("'orch' 'test' '--lane' 'a b'")).toBe(commandHash('orch  test --lane "a b"'));
+    expect(commandHash("orch test")).not.toBe(commandHash("orch status"));
   });
 
   test("a name that does not identify the command has no history", () => {

@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { psLines, runPs } from "../../src/ps.ts";
+import { commandHash } from "../../src/queue/label.ts";
 import { ProcessReader } from "../../src/queue/processes.ts";
 import type { Sample, SampledCommand } from "../../src/queue/scheduler.ts";
 import {
@@ -60,7 +61,7 @@ describe("ProcessReader", () => {
 
     expect(sample).toMatchObject({ now: 5, totalKiB: 1000, availableKiB: 600, cpuPressure: 12.5 });
     expect(sample.commands).toEqual([
-      { id: "11:200", harness: "claude", agentPid: 10, label: "bun test", project: "/", startedAt: 1_002_000, cpuMs: 250, memoryKiB: 402 },
+      { id: "11:200", harness: "claude", agentPid: 10, label: "bun test", hash: commandHash("echo a && bun test"), project: "/", startedAt: 1_002_000, cpuMs: 250, memoryKiB: 402 },
     ]);
   });
 
@@ -72,6 +73,8 @@ describe("ProcessReader", () => {
       12: { ppid: 10, args: ["cargo", "build"], env: env("b") },
       13: { ppid: 10, args: ["codex-linux-sandbox", "--sandbox-policy-cwd", "/x", "--", "/bin/bash", "-lc", "tsc --noEmit"], env: env("c") },
       14: { ppid: 10, args: ["sh", "-c", "mcp-server"], env: ["PATH=/bin"] },
+      // With a snapshot of the login shell, the command is at the end of a setup script.
+      15: { ppid: 10, args: ["codex-linux-sandbox", "--", "/bin/bash", "-c", `__CODEX_SNAPSHOT_OVERRIDE_SET_0="\${A+x}"\nbuiltin unset A\n\nexec '/bin/bash' -c 'make x; echo '"'"'a'"'"''`], env: env("e") },
       // Codex in a Claude command: only the command of the outer agent counts.
       30: { ppid: 1, args: ["claude"] },
       31: { ppid: 30, args: claudeShell("codex exec x") },
@@ -80,8 +83,9 @@ describe("ProcessReader", () => {
     });
 
     expect(new ProcessReader(BUILTIN_HARNESSES, root).sample(0).commands.map((command) => `${command.harness}: ${command.label}`).sort()).toEqual([
-      "claude: codex", "codex: bun test", "codex: cargo build", "codex: tsc",
+      "claude: codex", "codex: bun test", "codex: cargo build", "codex: make x", "codex: tsc",
     ]);
+    expect(new ProcessReader(BUILTIN_HARNESSES, root).sample(0).commands.map((command) => command.hash)).toContain(commandHash("make x; echo 'a'"));
   });
 
   test("a linked worktree has the project of its main checkout", () => {
@@ -101,7 +105,7 @@ describe("ProcessReader", () => {
 
 const GIB = 1024 * 1024;
 const command = (id: string, over: Partial<SampledCommand> = {}): SampledCommand => ({
-  id, harness: "claude", agentPid: 1, project: "/home/user/app", label: "bun test", startedAt: 0, cpuMs: 4000, memoryKiB: GIB, ...over,
+  id, harness: "claude", agentPid: 1, project: "/home/user/app", label: "bun test", hash: "h", startedAt: 0, cpuMs: 4000, memoryKiB: GIB, ...over,
 });
 
 /** Run the service over the given samples, one for each second, then stop it. */
@@ -152,12 +156,31 @@ describe("runQueueWatch", () => {
     // A large run with a name that different commands share says nothing about a small one.
     for (const label of ["python3", "other"]) {
       store.record({ ...tracked, label }, 2000);
-      expect(store.usual(command("x", { label }))).toBeNull();
+      expect(store.usual(command("x", { label, hash: "other" }))).toBeNull();
     }
-    expect(store.usual(command("x", { label: "ls" }))).toBeNull();
+    expect(store.usual(command("x", { label: "ls", hash: "other" }))).toBeNull();
     store.prune(30 * 24 * 60 * 60_000 + 5000);
     expect(store.usual(command("x"))?.runs).toBe(1);
     store.close();
+  });
+
+  test("after three runs of exactly this command, its own history counts, and the text is not in the files", () => {
+    const home = temporary();
+    const store = new QueueStore(home);
+    const tracked = { ...command("a", { label: "wrapper" }), peakKiB: 9, heavy: true, expected: { runs: 0, peakKiB: 0, cores: 0, seconds: 0 }, held: null, firstHeld: null, waitMs: 0, slowed: false, paused: false };
+    const small = command("x", { label: "wrapper", hash: commandHash("wrapper status") });
+    store.record(tracked, 2000);
+    for (let run = 1; run <= 3; run += 1) {
+      expect(store.usual(small)?.peakKiB).toBe(9);
+      store.record({ ...tracked, ...small, peakKiB: 1 }, 2000);
+    }
+    expect(store.usual(small)).toMatchObject({ runs: 3, peakKiB: 1 });
+    // The exact history also works for a name without a shared one.
+    expect(store.usual({ ...small, label: "other" })?.runs).toBe(3);
+    store.close();
+    expect(new QueueStore(home).usual(small)?.peakKiB).toBe(1);
+    expect(statSync(join(home, ".ferry/queue/secret")).mode & 0o777).toBe(0o600);
+    expect(readFileSync(join(home, ".ferry/queue/history.sqlite")).includes(small.hash)).toBe(false);
   });
 
   test("a history of 0.14.0 gets the new column, and the numbers of the two modes do not mix", () => {

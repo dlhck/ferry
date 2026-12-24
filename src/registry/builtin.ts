@@ -219,7 +219,8 @@ export const BUILTIN_HARNESSES: readonly HarnessDescriptor[] = [
     mcp: { file: ".codex/config.toml", format: "toml", key: "mcp_servers" },
     sessions: { layout: "first-line-cwd", root: ".codex/sessions", files: "rollout-*.jsonl" },
     processNames: ["codex"],
-    shellCommands: { env: "CODEX_TOOL_CALL_ID" },
+    // With a snapshot of the login shell, the script loads it and then starts the command.
+    shellCommands: { env: "CODEX_TOOL_CALL_ID", script: "^__CODEX_SNAPSHOT_[\\s\\S]*?\\nexec '[^'\\n]+' -l?c ('[\\s\\S]*')\\s*$" },
     // Codex can write a token event two times. The session total grows with each new event.
     usage: {
       root: ".codex/sessions",

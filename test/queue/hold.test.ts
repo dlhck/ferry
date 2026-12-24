@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 const command = (id: string, over: Partial<SampledCommand> = {}): SampledCommand => ({
-  id, harness: "claude", agentPid: 1, project: "/app", label: "bun test", startedAt: 0, cpuMs: 4000, memoryKiB: GIB, ...over,
+  id, harness: "claude", agentPid: 1, project: "/app", label: "bun test", hash: "h", startedAt: 0, cpuMs: 4000, memoryKiB: GIB, ...over,
 });
 
 async function until<T>(read: () => T | undefined | false | null): Promise<T> {

@@ -91,7 +91,8 @@ The sync starts the user service `ferry-command-queue.service` on the box, which
 The rules of the queue:
 
 - Only a heavy command can wait. After three runs in a project, a command is heavy when its highest memory peak is 2 GiB or more, or when it usually uses two CPUs or more. Before that, the name decides: test runners, builds, type checks, and browsers are heavy. A dev server or a watcher is never heavy.
-- The history uses the short name of the command. For a line with more than one command, the first heavy name counts. Without a heavy name, the line has the names of its parts, such as `git status + run-lane.sh`. A name that different commands share, such as `python3` without a script file, has no history, so such a command never waits.
+- The history uses the short name of the command. For a line with more than one command, the first heavy name counts. Without a heavy name, the line has the names of its parts, such as `git status + run-lane.sh`. A name that different commands share, such as `python3` without a script file, has no such history.
+- After three runs of exactly the same command in a project, only the history of this command counts. So a small command of a wrapper does not wait because of a large command of the same wrapper.
 - A heavy command waits when the CPUs of the running heavy commands and its own are more than the box has, or when its usual memory peak does not leave 10% of the memory free. When no other heavy command runs, it starts, because a wait would free nothing.
 - Agents take turns, and a short command can start before a long one. A command starts after 5 minutes at the latest.
 - A command of an agent that runs in a command of another agent never waits, because the two could block each other.
@@ -115,7 +116,7 @@ Limits:
 - The service does not see a command that ends in less than one second, or a command of a harness other than Claude Code and Codex. It does not count the memory and the CPU time of a Docker container for the command that started it.
 - The memory is the anonymous and shared memory of all processes of the command. The CPU time can be too low for a process that ends between two samples.
 
-The box keeps the history in `~/.ferry/queue/history.sqlite` for 30 days, readable only for the box user. It has the project path, numbers, and a short name of each command, such as `bun test`. It never has the arguments of a command. The hook gives the full command to the service through the local socket, and the service keeps only the short name.
+The box keeps the history in `~/.ferry/queue/history.sqlite` for 30 days, readable only for the box user. It has the project path, numbers, and a short name of each command, such as `bun test`. It never has the arguments of a command. To know the same command again, it also has a hash of the text, with a secret that stays on the box in `~/.ferry/queue/secret`. The hook gives the full command to the service through the local socket, and the service keeps only the short name.
 
 To turn the queue off, run `ferry config unset command_queue --box dev`, then `ferry sync --box dev`. The sync removes the service, the history, and the hooks.
 

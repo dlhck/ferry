@@ -11,14 +11,14 @@
  */
 
 import { Database } from "bun:sqlite";
-import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { redactTokens, redactUrlCredentials } from "../manifest.ts";
 import { replaceControlCharacters } from "../progress.ts";
 import { SOCKET_FILE } from "./hooks.ts";
-import { commandLabel, identifies } from "./label.ts";
-import { classify, EMPTY_STATE, step, type QueueState, type Sample, type SampledCommand, type TrackedCommand, type Usual } from "./scheduler.ts";
+import { commandHash, commandLabel, identifies } from "./label.ts";
+import { classify, EMPTY_STATE, KNOWN_RUNS, step, type QueueState, type Sample, type SampledCommand, type TrackedCommand, type Usual } from "./scheduler.ts";
 import { QUEUE_DIR, STATE_FILE, type QueueCommand, type QueueHistory, type QueueLive, type QueueMode } from "./service.ts";
 
 const INTERVAL_MS = 1000;
@@ -32,10 +32,14 @@ const NOTE_MS = 5_000;
 
 export class QueueStore {
   readonly #db: Database;
+  readonly #secret: Buffer;
 
   constructor(home: string) {
     const directory = join(home, QUEUE_DIR);
     mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const secret = join(directory, "secret");
+    if (!existsSync(secret)) writeFileSync(secret, randomBytes(32), { mode: 0o600 });
+    this.#secret = readFileSync(secret);
     const path = join(directory, "history.sqlite");
     this.#db = new Database(path);
     chmodSync(path, 0o600);
@@ -45,32 +49,44 @@ export class QueueStore {
       started_at INTEGER NOT NULL, harness TEXT NOT NULL, project TEXT, label TEXT NOT NULL,
       duration_ms INTEGER NOT NULL, cpu_ms INTEGER NOT NULL, peak_kib INTEGER NOT NULL, heavy INTEGER NOT NULL,
       held TEXT, wait_ms INTEGER NOT NULL, slowed INTEGER NOT NULL, paused INTEGER NOT NULL)`);
-    // 0.14.0 made the table without this column, and all its runs are of the watch-only mode.
+    // 0.14.0 made the table without these columns, and all its runs are of the watch-only mode.
     if (!this.#db.query<{ name: string }, []>("PRAGMA table_info(runs)").all().some((column) => column.name === "live")) {
       this.#db.run("ALTER TABLE runs ADD COLUMN live INTEGER NOT NULL DEFAULT 0");
+      this.#db.run("ALTER TABLE runs ADD COLUMN key TEXT");
     }
     this.#db.run("CREATE INDEX IF NOT EXISTS runs_key ON runs (label, project, started_at)");
+    this.#db.run("CREATE INDEX IF NOT EXISTS runs_exact ON runs (key, project, started_at)");
     this.#db.run("CREATE INDEX IF NOT EXISTS runs_time ON runs (started_at)");
   }
 
   record(command: TrackedCommand, endedAt: number, mode: QueueMode = "watch"): void {
     this.#db
-      .query("INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .query("INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(
         Math.round(command.startedAt), command.harness, command.project, command.label,
         Math.max(0, Math.round(endedAt - command.startedAt)), Math.round(command.cpuMs), command.peakKiB, Number(command.heavy),
-        command.firstHeld, Math.round(command.waitMs), Number(command.slowed), Number(command.paused), Number(mode === "on"),
+        command.firstHeld, Math.round(command.waitMs), Number(command.slowed), Number(command.paused), Number(mode === "on"), this.#key(command),
       );
   }
 
-  /** The highest memory peak and the medians of the last runs in this project. Different commands can share a name such as `python3`, so such a name has none. */
-  usual(command: Pick<SampledCommand, "label" | "project">): Usual | null {
-    if (!identifies(command.label)) return null;
+  /**
+   * The highest memory peak and the medians of the last runs in this project.
+   * After three runs of exactly this command, only these runs count. Before
+   * that, all runs with its name count, but not for a name such as `python3`,
+   * which different commands share.
+   */
+  usual(command: Pick<SampledCommand, "label" | "hash" | "project">): Usual | null {
+    const exact = this.#usual("key", this.#key(command), command.project);
+    if (exact !== null && exact.runs >= KNOWN_RUNS) return exact;
+    return identifies(command.label) ? this.#usual("label", command.label, command.project) : null;
+  }
+
+  #usual(column: "key" | "label", value: string, project: string | null): Usual | null {
     const rows = this.#db
       .query<{ duration_ms: number; cpu_ms: number; peak_kib: number }, [string, string | null, number]>(
-        "SELECT duration_ms, cpu_ms, peak_kib FROM runs WHERE label = ? AND project IS ? ORDER BY started_at DESC LIMIT ?",
+        `SELECT duration_ms, cpu_ms, peak_kib FROM runs WHERE ${column} = ? AND project IS ? ORDER BY started_at DESC LIMIT ?`,
       )
-      .all(command.label, command.project, LAST_RUNS);
+      .all(value, project, LAST_RUNS);
     if (rows.length === 0) return null;
     return {
       runs: rows.length,
@@ -78,6 +94,11 @@ export class QueueStore {
       cores: median(rows.map((row) => cores(row.cpu_ms, row.duration_ms))),
       seconds: median(rows.map((row) => row.duration_ms / 1000)),
     };
+  }
+
+  /** A plain hash of a short command can be guessed, so the history has a hash with a secret of this box. */
+  #key(command: Pick<SampledCommand, "hash">): string {
+    return createHmac("sha256", this.#secret).update(command.hash).digest("hex");
   }
 
   prune(now: number): void {
@@ -217,7 +238,7 @@ export async function runQueueWatch(input: QueueWatchInput): Promise<void> {
     const time = now();
     const command: SampledCommand = {
       id: `request:${randomUUID()}`, harness, agentPid: agent.agentPid, project: typeof body.cwd === "string" ? projectOf(body.cwd) : null,
-      label: commandLabel(text), startedAt: time, cpuMs: 0, memoryKiB: 0, requested: true,
+      label: commandLabel(text), hash: commandHash(text), startedAt: time, cpuMs: 0, memoryKiB: 0, requested: true,
     };
     if (!classify(command.label, store.usual(command), 1).heavy || request.signal.aborted) return "";
     return await new Promise<string>((resolve, reject) => {
