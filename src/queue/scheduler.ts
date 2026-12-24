@@ -81,8 +81,12 @@ const HEAVY_WORDS =
 /** A dev server or a watcher runs until someone stops it, so the queue never holds or pauses it. */
 const LONG_RUNNING = /(^|[ :._-])(dev|serve|start|watch|preview|storybook)$/;
 
+export function longRunningLabel(label: string): boolean {
+  return LONG_RUNNING.test(label);
+}
+
 export function heavyLabel(label: string): boolean {
-  return HEAVY_WORDS.test(label) && !LONG_RUNNING.test(label);
+  return HEAVY_WORDS.test(label) && !longRunningLabel(label);
 }
 
 /** Decide from the history if a command is heavy, and what it needs. */

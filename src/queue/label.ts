@@ -2,11 +2,12 @@
  * The short name of a shell command, such as `bun test`. The history and the
  * reports of the command queue have only this name, because the full text of
  * a command can hold a secret. A name has a program, and for a known runner
- * also its subcommand or script. It never has another argument.
+ * also its subcommand or script. It never has another argument. A line with
+ * more than one program and no heavy one has the names of its parts.
  */
 
 import { redactTokens } from "../manifest.ts";
-import { heavyLabel } from "./scheduler.ts";
+import { heavyLabel, longRunningLabel } from "./scheduler.ts";
 
 /** Programs with a subcommand or a script name that says what runs. */
 const RUNNERS = new Set([
@@ -20,21 +21,57 @@ const VALUE_OPTIONS = new Set(["-C", "-F", "-w", "--filter", "--cwd", "--prefix"
 const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);
 /** Commands that only prepare the next one. */
 const SETUP = new Set(["cd", "export", "set", "source", ".", "true", ":", "echo", "printf", "mkdir", "unset", "pushd", "popd", "trap", "wait"]);
+/** Programs that run a script file or a text. Without the name of a file, the name does not say what runs. */
+const INTERPRETERS = new Set(["python", "python3", "node", "deno", "bun", "tsx", "ruby", "perl", "php"]);
+/** Small tools around another command. The words after `--` are files or patterns for them. */
+const TOOLS = new Set([
+  "ls", "cat", "head", "tail", "grep", "egrep", "rg", "sed", "awk", "sort", "uniq", "wc", "cut", "tr", "tee", "jq", "diff", "rm", "cp", "mv", "ln",
+  "touch", "chmod", "sleep", "pwd", "which", "date",
+]);
+/** A longer line has only the first names. */
+const MAX_NAMES = 3;
 const PROGRAM = /^[A-Za-z0-9][\w.+-]{0,39}$/;
+const ASSIGNMENT = /^[A-Za-z_]\w*=/;
 const WORD = /^[A-Za-z][\w:.-]{0,39}$/;
 
 export function commandLabel(text: string): string {
-  const labels = segments(text).map(segmentLabel).filter((label) => label !== null);
-  const label = labels.find(heavyLabel) ?? labels.find((label) => !SETUP.has(label)) ?? labels[0] ?? "other";
-  return redactTokens(label);
+  return label(text, new Map());
 }
 
-function segmentLabel(words: readonly string[]): string | null {
+/** Whether runs with this name are runs of the same command. If not, their history says nothing about the next run. */
+export function identifies(label: string): boolean {
+  const last = label.split(" ").at(-1)!;
+  if (label.includes(" ")) return !RUN_WORDS.has(last);
+  return !["other", "npx", "bunx", "uvx"].includes(label) && ![SETUP, TOOLS, SHELLS, INTERPRETERS].some((names) => names.has(label));
+}
+
+/** `variables` has the variables that the text set before this part. */
+function label(text: string, variables: Map<string, string>): string {
+  const labels = segments(text).map((words) => segmentLabel(words, variables)).filter((name) => name !== null);
+  const names = [...new Set(labels.filter(identifies))];
+  const joined = names.length > MAX_NAMES ? [...names.slice(0, MAX_NAMES), "…"].join(" + ") : names.join(" + ");
+  // A dev server decides how long the line runs, so it also names the line.
+  const name = labels.find(heavyLabel) ?? names.find(longRunningLabel) ?? (joined || (labels.find((name) => !SETUP.has(name)) ?? labels[0] ?? "other"));
+  return redactTokens(name);
+}
+
+function segmentLabel(words: readonly string[], variables: Map<string, string>): string | null {
   const rest = [...words];
+  const assignments = rest[0] === "export" ? rest.slice(1) : rest;
+  if (assignments.length > 0 && assignments.every((word) => ASSIGNMENT.test(word))) {
+    for (const word of assignments) variables.set(word.slice(0, word.indexOf("=")), word.slice(word.indexOf("=") + 1));
+  }
+  let expanded = false;
   for (;;) {
     const word = rest[0];
-    if (word === undefined) return null;
-    if (/^[A-Za-z_]\w*=/.test(word) || ["then", "do", "else", "if", "while", "!", "time", "nohup", "command", "exec", "env"].includes(word)) rest.shift();
+    // The words of `for` and `case` are data, and the command comes in a later part.
+    if (word === undefined || ["for", "case", "select", "done", "fi", "esac"].includes(word)) return null;
+    // Only the program: a variable in another place can hold a secret.
+    const value = expanded ? undefined : variables.get(/^\$(\w+)$/.exec(word)?.[1] ?? "");
+    if (value !== undefined) {
+      expanded = true;
+      rest.splice(0, 1, ...value.split(/\s+/).filter(Boolean));
+    } else if (ASSIGNMENT.test(word) || ["then", "do", "else", "elif", "if", "while", "until", "!", "time", "nohup", "command", "exec", "env"].includes(word)) rest.shift();
     else if (word === "timeout" || word === "nice" || word === "sudo") {
       rest.shift();
       while (rest[0]?.startsWith("-")) if (/^-[nksug]$/.test(rest.shift()!)) rest.shift();
@@ -43,27 +80,37 @@ function segmentLabel(words: readonly string[]): string | null {
     else break;
   }
   const program = rest.shift()!.split("/").at(-1)!;
-  if (!PROGRAM.test(program)) return "other";
+  if (!RUNNERS.has(program) && !SHELLS.has(program) && !TOOLS.has(program) && rest.includes("--")) {
+    // A program that Ferry does not know can be a wrapper of the command after `--`.
+    const wrapped = segmentLabel(rest.slice(rest.indexOf("--") + 1), variables);
+    if (wrapped !== null && heavyLabel(wrapped)) return wrapped;
+  }
+  // `test -f file` of the shell is not a test runner.
+  if (!PROGRAM.test(program) || program === "test") return "other";
   if (SHELLS.has(program)) {
     const script = rest.findIndex((word) => !word.startsWith("-"));
     if (script === -1) return program;
     // `bash -c <text>` runs the text. Without -c, the first word is a script file.
-    if (rest.slice(0, script).some((word) => /^-\w*c$/.test(word))) return commandLabel(rest[script]!);
+    if (rest.slice(0, script).some((word) => /^-\w*c$/.test(word))) return label(rest[script]!, variables);
     const file = rest[script]!.split("/").at(-1)!;
     return PROGRAM.test(file) ? `${program} ${file}` : program;
   }
-  if (!RUNNERS.has(program)) return program;
+  const interpreter = INTERPRETERS.has(program);
+  if (!RUNNERS.has(program) && !interpreter) return program;
   const names = [program];
   let wanted = 1;
   while (rest.length > 0 && wanted > 0) {
     const word = rest.shift()!;
+    // The program text comes from an argument or from the standard input.
+    if (interpreter && ["-", "-c", "-e", "--eval"].includes(word)) break;
     if (word === "-m" && program.startsWith("python")) continue;
     if (word.startsWith("-")) {
       if (VALUE_OPTIONS.has(word)) rest.shift();
       continue;
     }
-    if (!WORD.test(word)) break;
-    names.push(word);
+    const name = interpreter ? word.split("/").at(-1)! : word;
+    if (!WORD.test(name)) break;
+    names.push(name);
     wanted = RUN_WORDS.has(word) ? 1 : wanted - 1;
   }
   return names.join(" ");
@@ -82,7 +129,7 @@ function segments(text: string): string[][] {
     endWord();
     if (result.at(-1)!.length > 0) result.push([]);
   };
-  const source = text.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n(?:[\s\S]*?\n)??\s*\2(?=\n|$)/g, "$3");
+  const source = text.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n(?:[\s\S]*?\n)??\s*\2(?=\n|$)/g, "$3").replace(/\$\{(\w+)\}(?!\w)/g, "$$$1");
   for (let index = 0; index < source.length; index += 1) {
     const char = source[index]!;
     if (quote !== null) {
