@@ -1541,8 +1541,9 @@ same version of Sherlock in ~/.local/bin on the box, for x64 and arm64. Ferry
 also adds ferry sherlock add, and ferry status checks each connection that it
 added.
 
-To let agents on the box query a database, name connections of this machine in
-[integrations] of ~/.ferry/config.toml, for example
+Agents on the box can then query a database URL of a project there, without a
+connection from this machine. To carry connections of this machine too, name
+them in [integrations] of ~/.ferry/config.toml, for example
 sherlock_box_connections = ["staging"]. A [box.<name>.integrations] table can
 override it. Enable writes these connections to the Sherlock config of the box
 without credentials. Run enable again to apply a change, then give each value

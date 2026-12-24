@@ -267,7 +267,13 @@ When Paseo is enabled for a box, its `ferry status` block has an `Integrations` 
 - Ferry records `{ name, box, target }` in `~/.ferry/sherlock.json`. Do not edit it.
 - Full `ferry status` has `Integrations on this machine:` with one line `<name>  <box>:<target>  <state>` for each recorded connection that `sherlock connection list` still has. `ferry status --json` has `integrations.sherlock.state.connections: [{ name, box, target, state, error }]`. `state` is `reachable`, `unreachable` (the box cannot connect to the target), `unknown`, `box-offline`, or `unknown-box`. `unknown` means that Ferry could not check the target: the box has no `bash`, `timeout`, or `/dev/tcp`, and the test connection gave no answer. `error` has the reason. The target can be up. A query through the tunnel shows it. `--brief` does not check these connections.
 
-On the box, `sherlock -c <name> ...` queries the connections that the operator named in `sherlock_box_connections` of `[integrations]` or `[box.<name>.integrations]`. `ferry integrations enable sherlock` installs Sherlock at the operator version and writes these connections to `~/.config/sherlock/config.json` on the box, without credentials.
+On the box, use Sherlock for each read-only database query, also for a local development database. It needs no connection from the operator:
+
+- One query: `sherlock -u "$DATABASE_URL" tables`, with the variable set in the shell. Do not type a URL with a password into a command.
+- More queries: `sherlock connection add <name> --url-env DATABASE_URL --directory <project>`, then `sherlock -c <name> ...`. Sherlock reads the URL from the `.env` of the project and stores only the variable name.
+- `sherlock guide` prints all commands. If `sherlock` is not on the box, tell the operator to run `ferry integrations enable sherlock --box <box>`.
+
+`sherlock -c <name> ...` also queries the connections that the operator named in `sherlock_box_connections` of `[integrations]` or `[box.<name>.integrations]`. `ferry integrations enable sherlock` installs Sherlock at the operator version and writes these connections to `~/.config/sherlock/config.json` on the box, without credentials.
 
 - Do not edit a carried connection on the box. `~/.ferry/sherlock-connections.json` has their names. The next `enable` overwrites your change. Your own connections in the file stay.
 - Never read or print `~/.config/sherlock/.env`. It holds database passwords.

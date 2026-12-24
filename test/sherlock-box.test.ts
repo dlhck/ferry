@@ -227,6 +227,17 @@ describe("the connections on the box", () => {
     expect(env.commands.join("\n")).not.toContain(SECRET);
   });
 
+  test("enable without connections installs Sherlock and leaves the config of the box alone", async () => {
+    const env = setup();
+    const text = JSON.stringify({ connections: { shop: { url: { $env: "DATABASE_URL" }, directory: "/srv/shop" } } });
+    write(join(env.box, ".config/sherlock/config.json"), text);
+
+    expect(await env.part.enable(env.link, noProgress, {}, "lab")).toEqual(["Installed Sherlock 2.0.0 on the box."]);
+
+    expect(readFileSync(join(env.box, ".config/sherlock/config.json"), "utf8")).toBe(text);
+    expect((await env.part.health(env.link, {}, "lab")).warnings).toEqual([]);
+  });
+
   withJq("a changed list removes the old connection and keeps the connections of the box, and disable removes the rest", async () => {
     const env = setup({ connections });
     const own = { type: "redis", password: SECRET };
@@ -281,10 +292,9 @@ describe("the connections on the box", () => {
     expect(existsSync(join(env.box, ".config/sherlock/.env"))).toBe(false);
   });
 
-  withJq("the brief status reports a missing forwarding CLI, and does not ask a box without connections", async () => {
+  withJq("the brief status reports a missing forwarding CLI, and a box without connections needs only Sherlock", async () => {
     const env = setup({ connections });
     await env.part.enable(env.link, noProgress, both, "lab");
-    env.commands.length = 0;
     const brief = (config: object) => () => env.part.brief!(env.link, config, "lab");
     const box = (config: object) =>
       ({
@@ -296,7 +306,12 @@ describe("the connections on the box", () => {
       }) as unknown as BoxStatusDependencies;
 
     expect((await composeBriefStatus([box({})], new Date())).boxes[0]!.issues).toEqual([]);
-    expect(env.commands).toEqual([]);
+    // The same exit code as a shell without Sherlock. Without the file, the shell finds the guard of test/preload.ts.
+    write(join(env.box, ".local/bin/sherlock"), "#!/bin/sh\nexit 127\n", 0o755);
+    expect((await composeBriefStatus([box({})], new Date())).boxes[0]!.issues).toMatchObject([
+      { kind: "integration", name: "sherlock", state: "missing", command: "ferry integrations enable sherlock --box lab" },
+    ]);
+    await env.part.enable(env.link, noProgress, both, "lab");
     const report = await composeBriefStatus([box({ sherlock_box_connections: ["cluster"] })], new Date());
     expect(report.boxes[0]!.issues).toEqual([
       {

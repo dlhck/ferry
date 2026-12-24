@@ -116,7 +116,24 @@ Ferry records the name, box, and target of each connection in `~/.ferry/sherlock
 
 Agents on a box can also query a database with Sherlock. `ferry integrations enable sherlock` installs Sherlock in `~/.local/bin` on the box, at the version of the operator machine. `ferry update` keeps the version the same. Sherlock has binaries for x64, and from version 1.9.0 for arm64. When there is no binary for the box, `enable` stops.
 
-The box gets only the connections that you name. Set them in `~/.ferry/config.toml` on the operator machine:
+#### Databases of a project on the box
+
+An agent can query a database that the box reaches, such as the development database of a project, without a connection from the operator machine. You do not have to set `sherlock_box_connections`:
+
+```sh
+# One query. DATABASE_URL is set in the shell.
+sherlock -u "$DATABASE_URL" tables
+
+# More queries. Sherlock saves the name of the variable, and reads the URL from the .env file of the project.
+sherlock connection add shop --url-env DATABASE_URL --directory ~/Developer/shop
+sherlock -c shop tables
+```
+
+Ferry does not change or remove a connection that an agent adds on the box.
+
+#### Connections of the operator machine
+
+Ferry carries only the connections that you name. Set them in `~/.ferry/config.toml` on the operator machine:
 
 ```toml
 [integrations]
@@ -142,4 +159,4 @@ ferry auth sherlock --connection staging --box a
 - Run `enable` again after you change the list or a connection. A name that is no longer in the list leaves the box.
 - `ferry integrations disable sherlock` removes the connections that Ferry carried. `--purge` also removes the binary. Ferry keeps `~/.config/sherlock/.env`.
 
-`ferry status` shows the Sherlock version of the box and the state of each carried connection. `ferry status --brief` reports a connection that is not on the box, a missing value, and a forwarding CLI that is not on the box.
+`ferry status` shows the Sherlock version of the box and the state of each carried connection. `ferry status --brief` reports a box without Sherlock, a connection that is not on the box, a missing value, and a forwarding CLI that is not on the box.

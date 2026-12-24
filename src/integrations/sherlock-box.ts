@@ -331,13 +331,13 @@ async function readState(link: IntegrationLink, names: readonly string[]): Promi
   };
 }
 
-/** What the operator must fix, so that the connections `names` work on the box. */
+/** What the operator must fix, so that Sherlock and the connections `names` work on the box. Agents also use Sherlock there without a carried connection. */
 function issues(state: BoxState, names: readonly string[], box: string): IntegrationIssue[] {
-  if (names.length === 0) return [];
   const enable = `ferry integrations enable sherlock --box ${box}`;
   if (state.version === null) {
     return [{ name: "sherlock", state: "missing", words: "not on the box", message: "Sherlock is not on the box.", command: enable }];
   }
+  if (names.length === 0) return [];
   if (!state.jq) return [{ name: "sherlock", state: "check-failed", words: "jq not on the box", message: NO_JQ, command: `ferry update --box ${box}` }];
   const absent = names.filter((name) => !state.connections.includes(name));
   const valueless = [...new Set(state.variables.map((row) => row.connection))];
@@ -403,7 +403,7 @@ export function createSherlockBoxPart(dependencies: SherlockBoxDependencies): In
         "Box commands:",
         ...installScript(version).split("\n").map((line) => `  ${line}`),
         names.length === 0
-          ? "Connections: none. Name them in sherlock_box_connections of [integrations] in ~/.ferry/config.toml."
+          ? "Connections: none. Agents can query a database URL on the box. To carry connections, name them in sherlock_box_connections of [integrations] in ~/.ferry/config.toml."
           : `Connections for ~/${CONFIG} on the box, without credentials: ${names.join(", ")}`,
       ];
     },
@@ -455,7 +455,7 @@ export function createSherlockBoxPart(dependencies: SherlockBoxDependencies): In
 
     async brief(link, config, box) {
       const names = config.sherlock_box_connections ?? [];
-      return names.length === 0 ? [] : issues(await readState(link, names), names, box);
+      return issues(await readState(link, names), names, box);
     },
 
     connectSteps: () => [],
