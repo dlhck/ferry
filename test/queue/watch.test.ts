@@ -183,7 +183,17 @@ describe("runQueueWatch", () => {
     expect(readFileSync(join(home, ".ferry/queue/history.sqlite")).includes(small.hash)).toBe(false);
   });
 
-  test("a history of 0.14.0 gets the new column, and the numbers of the two modes do not mix", () => {
+  test("a history with only one of the new columns gets the other one", () => {
+    const home = temporary();
+    new QueueStore(home).close();
+    const db = new Database(join(home, ".ferry/queue/history.sqlite"));
+    db.run("DROP INDEX runs_exact");
+    db.run("ALTER TABLE runs DROP COLUMN key");
+    db.close();
+    expect(readHistory(home, 0)).toMatchObject({ runs: 0 });
+  });
+
+  test("a history of 0.14.0 gets the new columns, and the numbers of the two modes do not mix", () => {
     const home = temporary();
     mkdirSync(join(home, ".ferry/queue"), { recursive: true });
     const old = new Database(join(home, ".ferry/queue/history.sqlite"));

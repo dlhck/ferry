@@ -50,10 +50,9 @@ export class QueueStore {
       duration_ms INTEGER NOT NULL, cpu_ms INTEGER NOT NULL, peak_kib INTEGER NOT NULL, heavy INTEGER NOT NULL,
       held TEXT, wait_ms INTEGER NOT NULL, slowed INTEGER NOT NULL, paused INTEGER NOT NULL)`);
     // 0.14.0 made the table without these columns, and all its runs are of the watch-only mode.
-    if (!this.#db.query<{ name: string }, []>("PRAGMA table_info(runs)").all().some((column) => column.name === "live")) {
-      this.#db.run("ALTER TABLE runs ADD COLUMN live INTEGER NOT NULL DEFAULT 0");
-      this.#db.run("ALTER TABLE runs ADD COLUMN key TEXT");
-    }
+    const columns = this.#db.query<{ name: string }, []>("PRAGMA table_info(runs)").all().map((column) => column.name);
+    if (!columns.includes("live")) this.#db.run("ALTER TABLE runs ADD COLUMN live INTEGER NOT NULL DEFAULT 0");
+    if (!columns.includes("key")) this.#db.run("ALTER TABLE runs ADD COLUMN key TEXT");
     this.#db.run("CREATE INDEX IF NOT EXISTS runs_key ON runs (label, project, started_at)");
     this.#db.run("CREATE INDEX IF NOT EXISTS runs_exact ON runs (key, project, started_at)");
     this.#db.run("CREATE INDEX IF NOT EXISTS runs_time ON runs (started_at)");
