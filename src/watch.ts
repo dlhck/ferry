@@ -21,6 +21,7 @@ import { noProgress, type Progress } from "./progress.ts";
 import type { BriefStatusReport } from "./status.ts";
 
 const DEFAULT_POLL_MS = 500;
+const MAX_IDLE_POLL_MS = 4_000;
 const DEFAULT_DEBOUNCE_MS = 1_000;
 const DEFAULT_MAX_BACKOFF_MS = 60_000;
 const UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1_000;
@@ -248,12 +249,15 @@ export async function runWatch(
   loadBoxes();
   note("Ferry watch is running.", { type: "watch-started", boxes: names });
 
+  let nextPollMs = pollMs;
   while (!input.signal?.aborted) {
     startDueUpdate();
     startDueStatus();
-    await sleep(pollMs, input.signal);
+    await sleep(nextPollMs, input.signal);
     if (input.signal?.aborted) break;
     const changed = await observe(home);
+    const previousPollMs = nextPollMs;
+    nextPollMs = pollMs;
     if (!changed.ok) {
       if (changed.signature !== refusal) {
         note(`Watch refused content: ${changed.message}`, errorEvent("content-refused", changed.error ?? changed.message));
@@ -266,7 +270,10 @@ export async function runWatch(
     let desired = changed;
     /** The identity that the box has after a sync: the snapshot identity, with its per-box instructions when it has them. */
     const want = (name: string) => desired.boxes?.[name] ?? desired.identity;
-    if (names.every((name) => accepted[name] === want(name))) continue;
+    if (names.every((name) => accepted[name] === want(name))) {
+      if (input.pollMs === undefined) nextPollMs = Math.min(previousPollMs * 2, MAX_IDLE_POLL_MS);
+      continue;
+    }
     const boxChange = names.some((name) => desired.boxes?.[name] !== undefined && accepted[name] !== desired.boxes[name]);
     if ((desired.identity !== published || boxChange) && observationKey(desired) !== settled) {
       const stable = await settle(desired, home, pollMs, debounceMs, observe, sleep, input.signal);

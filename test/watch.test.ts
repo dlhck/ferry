@@ -88,6 +88,29 @@ describe("watch", () => {
     expect(syncs).toBe(0);
   });
 
+  test("slows idle scans and returns to fast polling after an edit", async () => {
+    const controller = new AbortController();
+    const waits: number[] = [];
+    const synced: string[] = [];
+    await runWatch(
+      { signal: controller.signal },
+      {
+        observe: () => accepted(waits.length < 5 ? "one" : "two"),
+        sleep: async (ms) => {
+          waits.push(ms);
+          if (waits.length === 8) controller.abort();
+        },
+        sync: async ({ identity }) => { synced.push(identity); },
+        readBoxes: () => ["default"],
+        readState: () => null,
+        writeState: () => {},
+        writeLine: () => {},
+      },
+    );
+    expect(synced).toEqual(["two"]);
+    expect(waits).toEqual([500, 1000, 2000, 4000, 4000, 500, 500, 500]);
+  });
+
   test("coalesces edits and runs one follow-up for a change during sync", async () => {
     const controller = new AbortController();
     let current = "one";
