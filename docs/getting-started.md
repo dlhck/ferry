@@ -51,7 +51,7 @@ ferry status         # check the link, the snapshot, the logins, and the tools
 2. `ferry install` prints the plan for each tool and asks before it runs a command on the box. The Ferry on the box is a box install. It runs only `ferry expose` and `ferry whoami`.
 3. `ferry sync` checks the carried files against the deny rules, publishes the snapshot, and applies it on the box. See [What Ferry carries](what-ferry-carries.md) and the [Security model](security-model.md).
 4. `ferry auth <tool>` starts a login for `gh`, `claude`, `codex`, or `cursor` on the box. You finish it in a browser on this machine. The token stays on the box. Pi has no remote login. Run `pi` on the box and use `/login`.
-5. `ferry watch install` runs `ferry watch` as a launchd or systemd user service. It syncs each change one second after the change is stable.
+5. `ferry watch install` runs `ferry watch` as a launchd or systemd user service. It waits up to four seconds between scans when idle. After it detects a change, it waits for one second of stable content before sync.
 6. `ferry status` shows the state of the snapshot and of each box. See [Status and the menu bar](status.md).
 
 Add `--dry-run` to `init`, `sync`, `update`, or `move` to see the plan first.

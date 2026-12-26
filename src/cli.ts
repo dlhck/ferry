@@ -1777,7 +1777,8 @@ This machine is not in the report.`)
     .summary("Watch the portable set and sync accepted changes")
     .description(`Watch the portable set and sync accepted changes.
 
-The watch syncs all boxes one second after a change stays stable. A box that
+The watch waits up to four seconds between scans when idle. After it detects
+a change, it waits for one second of stable content before sync. A box that
 fails retries with its own backoff, up to 60 seconds. The watch reads the
 config in each cycle. With [update] watch = true, it also runs ferry update
 once each day. Run ferry update --help for the sudo rule on the box.

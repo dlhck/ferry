@@ -112,7 +112,7 @@ A limit of 0 turns its part of the check off. When one disk limit is 0, the othe
 
 ## The watch service
 
-`ferry watch` syncs all boxes one second after a change is stable. `ferry watch install` runs it as a user service:
+`ferry watch` waits up to four seconds between scans when idle. After it detects a change, it waits for one second of stable content before sync. `ferry watch install` runs it as a user service:
 
 | System | Service file | Log |
 | --- | --- | --- |
